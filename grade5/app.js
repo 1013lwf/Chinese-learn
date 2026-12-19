@@ -776,7 +776,9 @@
       selfEval: null,
       passageOpen: true,
       readingAnswers: {},
-      readingGrade: null
+      readingGrade: null,
+      history: [],
+      reviewIdx: null
     }, partial);
   }
 
@@ -937,10 +939,11 @@
     );
   }
 
-  function renderShortFeedback(q, grade, selfEval, readingIdx) {
+  function renderShortFeedback(q, grade, selfEval, readingIdx, locked) {
     if (!grade) return "";
     const okAttr = readingIdx == null ? 'id="btn-self-ok"' : 'data-rself-ok="' + readingIdx + '"';
     const retryAttr = readingIdx == null ? 'id="btn-self-retry"' : 'data-rself-retry="' + readingIdx + '"';
+    const freeze = !!(selfEval || locked);
     return (
       '<div class="kw-box">' +
         '<div><strong>命中要点：</strong>' + (grade.hits.length ? grade.hits.map((h) => '<span class="kw hit">' + esc(h) + "</span>").join("") : "暂未命中") + "</div>" +
@@ -952,8 +955,8 @@
         ? '<div class="self-eval">' +
             '<div>如果你换了一种好说法，可以对照范例自己评一评：</div>' +
             '<div class="q-actions">' +
-              '<button class="btn primary sm" ' + okAttr + (selfEval ? " disabled" : "") + ">我答对了</button>" +
-              '<button class="btn soft sm" ' + retryAttr + (selfEval ? " disabled" : "") + ">需要再练</button>" +
+              '<button class="btn primary sm" ' + okAttr + (freeze ? " disabled" : "") + ">我答对了</button>" +
+              '<button class="btn soft sm" ' + retryAttr + (freeze ? " disabled" : "") + ">需要再练</button>" +
             "</div>" +
             (selfEval === "ok" ? '<div class="feedback ok">已按你的自评记为过关，继续加油表达！</div>' : "") +
             (selfEval === "retry" ? '<div class="feedback bad">没关系，对照范例再练一次就会更棒！</div>' : "") +
@@ -978,7 +981,7 @@
         body =
           '<textarea class="short-input" data-rshort="' + idx + '" rows="3" ' + (answered ? "readonly" : "") +
           ' placeholder="写下你的想法">' + esc(ans.textValue || "") + "</textarea>";
-        if (answered && g) body += renderShortFeedback(it, g, ans.selfEval, idx);
+        if (answered && g) body += renderShortFeedback(it, g, ans.selfEval, idx, r.reviewing);
       }
       return (
         '<article class="subq">' +
@@ -1006,32 +1009,138 @@
     );
   }
 
+
+  function cloneJson(value) {
+    return value == null ? value : JSON.parse(JSON.stringify(value));
+  }
+
+  function snapshotRound(r) {
+    return {
+      idx: r.idx,
+      chosen: r.chosen,
+      fillValues: (r.fillValues || []).slice(),
+      textValue: r.textValue || "",
+      grade: cloneJson(r.grade),
+      selfEval: r.selfEval,
+      hintOpen: !!r.hintOpen,
+      passageOpen: r.passageOpen !== false,
+      readingAnswers: cloneJson(r.readingAnswers || {}),
+      readingGrade: cloneJson(r.readingGrade),
+      answered: !!r.answered,
+      combo: r.combo,
+      mode: r.mode
+    };
+  }
+
+  function saveHistory(r) {
+    if (!r || !r.answered) return;
+    if (!Array.isArray(r.history)) r.history = [];
+    r.history[r.idx] = snapshotRound(r);
+  }
+
+  function captureLiveDraft(r) {
+    if (!r || r.reviewIdx != null || r.answered) return;
+    const q = r.qs[r.idx];
+    if (!q) return;
+    const type = qType(q);
+    if (type === "fill") r.fillValues = collectFillValues();
+    if (type === "short" || type === "dictation") {
+      const el = document.getElementById("answer-text");
+      if (el) r.textValue = el.value;
+    }
+    if (type === "reading") captureReadingAnswers(q, r);
+  }
+
+  function viewingIdx(r) {
+    return r.reviewIdx == null ? r.idx : r.reviewIdx;
+  }
+
+  function canReviewPrev(r) {
+    const idx = viewingIdx(r);
+    return idx > 0 && r.history && r.history[idx - 1];
+  }
+
+  function reviewView(r) {
+    if (r.reviewIdx == null) return r;
+    const snap = r.history[r.reviewIdx];
+    if (!snap) return r;
+    return {
+      reviewing: true,
+      answered: true,
+      chosen: snap.chosen,
+      fillValues: snap.fillValues || [],
+      textValue: snap.textValue || "",
+      grade: snap.grade,
+      selfEval: snap.selfEval,
+      hintOpen: !!snap.hintOpen,
+      passageOpen: snap.passageOpen !== false,
+      readingAnswers: snap.readingAnswers || {},
+      readingGrade: snap.readingGrade,
+      combo: snap.combo,
+      mode: snap.mode || r.mode
+    };
+  }
+
+  function goReviewPrev() {
+    const r = round;
+    if (!r) return;
+    captureLiveDraft(r);
+    if (r.answered) saveHistory(r);
+    const from = viewingIdx(r);
+    if (from <= 0 || !r.history || !r.history[from - 1]) return;
+    r.reviewIdx = from - 1;
+    SFX.click();
+    renderPractice("think");
+  }
+
+  function goReviewNext() {
+    const r = round;
+    if (!r || r.reviewIdx == null) return;
+    const next = r.reviewIdx + 1;
+    SFX.click();
+    if (next < r.idx && r.history && r.history[next]) r.reviewIdx = next;
+    else r.reviewIdx = null;
+    renderPractice(r.reviewIdx == null ? "idle" : "think");
+  }
+
+  function backToCurrentQuestion() {
+    const r = round;
+    if (!r) return;
+    r.reviewIdx = null;
+    SFX.click();
+    renderPractice("idle");
+  }
+
   function renderPractice(mood = "idle") {
     const r = round;
     if (!r || r.idx >= r.qs.length) return renderResult();
-    const q = r.qs[r.idx];
+    const reviewing = r.reviewIdx != null && r.history && r.history[r.reviewIdx];
+    const viewIdx = reviewing ? r.reviewIdx : r.idx;
+    const q = r.qs[viewIdx];
+    const view = reviewing ? reviewView(r) : r;
     const total = r.qs.length;
     const pct = Math.round(((r.idx + (r.answered ? 1 : 0)) / total) * 100);
     const type = qType(q);
+    const answered = !!view.answered;
 
     let bodyHtml = "";
     if (type === "choice") {
-      bodyHtml = renderChoiceOpts(q, r.chosen, r.answered, "opt");
+      bodyHtml = renderChoiceOpts(q, view.chosen, answered, "opt");
     } else if (type === "fill") {
-      bodyHtml = renderFillInputs(q, r.fillValues, r.answered, r.grade && r.grade.details);
+      bodyHtml = renderFillInputs(q, view.fillValues, answered, view.grade && view.grade.details);
     } else if (type === "short") {
       bodyHtml =
-        '<div class="char-tip">已写 <span id="char-count">' + String(r.textValue || "").length + "</span> 字 · 建议至少 " + (q.minChars || 6) + " 字</div>" +
-        '<textarea class="short-input" id="answer-text" rows="5" ' + (r.answered ? "readonly" : "") +
-          ' placeholder="先看小锦囊，再写下你的想法">' + esc(r.textValue || "") + "</textarea>";
-      if (r.answered) bodyHtml += renderShortFeedback(q, r.grade, r.selfEval);
+        '<div class="char-tip">已写 <span id="char-count">' + String(view.textValue || "").length + "</span> 字 · 建议至少 " + (q.minChars || 6) + " 字</div>" +
+        '<textarea class="short-input" id="answer-text" rows="5" ' + (answered ? "readonly" : "") +
+          ' placeholder="先看小锦囊，再写下你的想法">' + esc(view.textValue || "") + "</textarea>";
+      if (answered) bodyHtml += renderShortFeedback(q, view.grade, view.selfEval, null, reviewing);
     } else if (type === "dictation") {
       bodyHtml =
         renderDictationGuide(q) +
-        '<textarea class="short-input dict-input" id="answer-text" rows="4" ' + (r.answered ? "readonly" : "") +
-          ' placeholder="从引子后面接着默写，标点全半角都可以">' + esc(r.textValue || "") + "</textarea>";
-      if (r.answered && r.grade) {
-        bodyHtml += renderDictationDiff(r.grade);
+        '<textarea class="short-input dict-input" id="answer-text" rows="4" ' + (answered ? "readonly" : "") +
+          ' placeholder="从引子后面接着默写，标点全半角都可以">' + esc(view.textValue || "") + "</textarea>";
+      if (answered && view.grade) {
+        bodyHtml += renderDictationDiff(view.grade);
         bodyHtml += '<div class="sample-box"><strong>需要默写的内容：</strong>' + esc(q.answer || "") + "</div>";
         bodyHtml += '<div class="sample-box"><strong>完整原文：</strong>' + esc(dictationFullText(q)) + "</div>";
         if (q.easyWrong && q.easyWrong.length) {
@@ -1039,17 +1148,18 @@
         }
       }
     } else if (type === "reading") {
-      bodyHtml = renderReadingBody(q, r);
+      bodyHtml = renderReadingBody(q, view);
     }
 
     let fbHtml = "";
-    if (r.answered) {
-      const ok = !!(r.grade && r.grade.ok) || r.selfEval === "ok";
+    if (answered) {
+      const ok = !!(view.grade && view.grade.ok) || view.selfEval === "ok";
+      const combo = view.combo || 0;
       fbHtml =
         '<div class="feedback ' + (ok ? "ok" : "bad") + '">' +
           '<div class="feedback-title">' +
             (ok
-              ? (r.mode === "mistakes" ? "💥 错题怪被消灭啦！已自动移出错题本" : "✅ 回答正确！" + (r.combo >= 3 ? " 妙笔生花 " + r.combo + " 连击！" : r.combo >= 2 ? " " + r.combo + " 连击！" : ""))
+              ? (view.mode === "mistakes" ? "💥 错题怪被消灭啦！已自动移出错题本" : "✅ 回答正确！" + (combo >= 3 ? " 妙笔生花 " + combo + " 连击！" : combo >= 2 ? " " + combo + " 连击！" : ""))
               : "💡 再仔细想想哦，这道题已自动收入错题本") +
           "</div>" +
           "<div><strong>解析：</strong>" + esc(q.explain || "") + "</div>" +
@@ -1057,12 +1167,28 @@
     }
 
     const needSubmit = type !== "choice";
-    const shortNeedSelf = type === "short" && r.answered && r.grade && !r.grade.ok && !r.selfEval;
-    const readingNeedSelf = type === "reading" && r.answered && (q.items || []).some((it, idx) => {
-      const g = r.readingGrade && r.readingGrade[idx];
-      const ans = r.readingAnswers[idx] || {};
+    const shortNeedSelf = type === "short" && answered && view.grade && !view.grade.ok && !view.selfEval;
+    const readingNeedSelf = type === "reading" && answered && (q.items || []).some((it, idx) => {
+      const g = view.readingGrade && view.readingGrade[idx];
+      const ans = view.readingAnswers[idx] || {};
       return qType(it) === "short" && g && !g.ok && !ans.selfEval;
     });
+
+    const showPrev = canReviewPrev(r) || (!reviewing && r.idx > 0 && r.history && r.history[r.idx - 1]);
+    let navHtml = "";
+    if (reviewing) {
+      navHtml =
+        (canReviewPrev(r) ? '<button class="btn soft" id="btn-prev">← 上一题</button>' : "") +
+        '<button class="btn outline" id="btn-review-next">下一题 →</button>' +
+        '<button class="btn primary" id="btn-back-current">回到当前题</button>';
+    } else {
+      navHtml =
+        (showPrev ? '<button class="btn soft" id="btn-prev">← 上一题</button>' : "") +
+        (!answered && needSubmit ? '<button class="btn primary" id="btn-submit">提交答案</button>' : "") +
+        (answered && !shortNeedSelf && !readingNeedSelf
+          ? '<button class="btn primary" id="btn-next">' + (r.idx + 1 < total ? "下一题 →" : "查看闯关成绩 🏆") + "</button>"
+          : "");
+    }
 
     root.innerHTML =
       header() +
@@ -1084,21 +1210,19 @@
             '<div class="track-runner" style="left:' + Math.max(7, Math.min(93, pct)) + '%">' + mascotSvg(mood, 38) + "</div>" +
           "</div>" +
         "</div>" +
-        '<section class="qbox">' +
+        (reviewing
+          ? '<div class="review-banner">正在回看第 ' + (viewIdx + 1) + " 题 · 只读查看，不会重复计分</div>"
+          : "") +
+        '<section class="qbox' + (reviewing ? " reviewing" : "") + '">' +
           '<div class="q-meta">' +
             '<div class="q-meta-left">' + typeBadge(type) + '<span class="q-tag">' + esc(q.tag) + "</span></div>" +
-            (!r.answered ? '<button class="btn soft sm" id="btn-hint">💡 小锦囊</button>' : '<span style="font-size:12px;color:#6b7280">题号 ' + esc(q.id) + "</span>") +
+            (!answered ? '<button class="btn soft sm" id="btn-hint">💡 小锦囊</button>' : '<span style="font-size:12px;color:#6b7280">题号 ' + esc(q.id) + "</span>") +
           "</div>" +
           '<p class="q-stem">' + esc(q.q) + "</p>" +
-          (r.hintOpen && !r.answered ? '<div class="hint-box">💡 <strong>墨宝小锦囊：</strong>' + esc(q.hint || "再读一遍题目，抓住关键词。") + "</div>" : "") +
+          (view.hintOpen && !answered ? '<div class="hint-box">💡 <strong>墨宝小锦囊：</strong>' + esc(q.hint || "再读一遍题目，抓住关键词。") + "</div>" : "") +
           bodyHtml +
           fbHtml +
-          '<div class="q-actions">' +
-            (!r.answered && needSubmit ? '<button class="btn primary" id="btn-submit">提交答案</button>' : "") +
-            (r.answered && !shortNeedSelf && !readingNeedSelf
-              ? '<button class="btn primary" id="btn-next">' + (r.idx + 1 < total ? "下一题 →" : "查看闯关成绩 🏆") + "</button>"
-              : "") +
-          "</div>" +
+          '<div class="q-actions">' + navHtml + "</div>" +
         "</section>" +
       "</main>";
 
@@ -1107,6 +1231,26 @@
     if (reroll) {
       reroll.onclick = () => { SFX.click(); startChapterRound(r.chId, r.typeFilter || "all"); showToast("已为你换一组新题！"); };
     }
+    const prevBtn = document.getElementById("btn-prev");
+    if (prevBtn) prevBtn.onclick = () => goReviewPrev();
+    const reviewNextBtn = document.getElementById("btn-review-next");
+    if (reviewNextBtn) reviewNextBtn.onclick = () => goReviewNext();
+    const backBtn = document.getElementById("btn-back-current");
+    if (backBtn) backBtn.onclick = () => backToCurrentQuestion();
+
+    if (reviewing) {
+      const toggle = document.getElementById("btn-toggle-passage");
+      if (toggle) {
+        toggle.onclick = () => {
+          SFX.click();
+          const snap = r.history[r.reviewIdx];
+          if (snap) snap.passageOpen = snap.passageOpen === false;
+          renderPractice(mood);
+        };
+      }
+      return;
+    }
+
     const hintBtn = document.getElementById("btn-hint");
     if (hintBtn) {
       hintBtn.onclick = () => {
@@ -1172,6 +1316,8 @@
     if (nextBtn) {
       nextBtn.onclick = () => {
         SFX.click();
+        saveHistory(r);
+        r.reviewIdx = null;
         r.idx++;
         resetAnswerState(r);
         if (r.idx >= r.qs.length) finishRound();
@@ -1191,6 +1337,7 @@
     r.passageOpen = true;
     r.readingAnswers = {};
     r.readingGrade = null;
+    r.reviewIdx = null;
   }
 
   function captureReadingAnswers(q, r) {
@@ -1215,7 +1362,7 @@
     const r = round;
     const q = r.qs[r.idx];
     const type = qType(q);
-    if (r.answered) return;
+    if (r.answered || r.reviewIdx != null) return;
 
     if (type === "choice") {
       r.chosen = choiceIdx;
@@ -1271,13 +1418,14 @@
     r.answered = true;
     if (r.grade.ok) applyCorrect(r, q);
     else applyWrong(r, q);
+    saveHistory(r);
     renderPractice(r.grade.ok ? "happy" : "oops");
   }
 
   function applySelfEval(kind) {
     const r = round;
     const q = r.qs[r.idx];
-    if (!r.answered || r.selfEval) return;
+    if (!r.answered || r.selfEval || r.reviewIdx != null) return;
     r.selfEval = kind;
     if (kind === "ok" && r.grade && !r.grade.ok) {
       r.correct++;
@@ -1295,6 +1443,7 @@
     } else {
       SFX.click();
     }
+    saveHistory(r);
     renderPractice(kind === "ok" ? "happy" : "think");
   }
 
@@ -1302,7 +1451,7 @@
     const r = round;
     const q = r.qs[r.idx];
     const ans = r.readingAnswers[idx] || {};
-    if (ans.selfEval) return;
+    if (ans.selfEval || r.reviewIdx != null) return;
     ans.selfEval = kind;
     r.readingAnswers[idx] = ans;
     if (kind === "ok") {
@@ -1319,6 +1468,7 @@
         saveState();
       }
     }
+    saveHistory(r);
     renderPractice(kind === "ok" ? "happy" : "think");
   }
 

@@ -561,7 +561,21 @@ main {
   gap: 8px;
   flex-wrap: wrap;
 }
-.q-actions .btn { flex: 1; }
+.q-actions .btn { flex: 1 1 120px; min-width: 0; }
+.review-banner {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #eef6ff;
+  border: 1.5px solid #bfd4f5;
+  color: #1e3a5f;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.qbox.reviewing {
+  box-shadow: inset 0 0 0 1.5px #bfd4f5;
+}
 
 /* 通关结算页 */
 .result-card {
@@ -938,6 +952,8 @@ main {
   .q-stem { font-size: 16px; }
   .type-filter-row { gap: 5px; }
   .read-body p { font-size: 14.5px; }
+  .q-actions .btn { flex: 1 1 calc(50% - 8px); }
+  .review-banner { font-size: 12.5px; }
 }
 
 

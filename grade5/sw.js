@@ -1,17 +1,49 @@
-const CACHE_NAME = "chinese-learn-g5-v2";
+const CACHE_NAME = "chinese-learn-g5-v3";
+const ASSET_VERSION = "20261219-5";
 const ASSETS = [
   "./",
   "./index.html",
-  "./style.css",
-  "./chapters.js",
-  "./questions-extra.js",
-  "./questions-exam.js",
-  "./app.js",
+  "./style.css?v=" + ASSET_VERSION,
+  "./chapters.js?v=" + ASSET_VERSION,
+  "./questions-extra.js?v=" + ASSET_VERSION,
+  "./questions-exam.js?v=" + ASSET_VERSION,
+  "./app.js?v=" + ASSET_VERSION,
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png",
   "./apple-touch-icon.png"
 ];
+
+function isGrade5Cache(key) {
+  return key.indexOf("chinese-learn-g5-") === 0;
+}
+
+function shouldBypassHttpCache(request) {
+  const url = new URL(request.url);
+  if (request.mode === "navigate" || request.destination === "document") return true;
+  if (request.destination === "script" || request.destination === "style") return true;
+  return /\.(?:html|js|css)$/i.test(url.pathname) || url.pathname.endsWith("/");
+}
+
+function networkFetch(request) {
+  if (shouldBypassHttpCache(request)) {
+    return fetch(request.url, {
+      cache: "no-store",
+      credentials: "same-origin"
+    });
+  }
+  return fetch(request);
+}
+
+function putCache(request, response) {
+  if (!response || !response.ok) return;
+  const copy = response.clone();
+  caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+}
+
+function matchCached(request) {
+  return caches.match(request).then((hit) => hit || caches.match(request, { ignoreSearch: true }));
+}
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
@@ -22,18 +54,23 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => isGrade5Cache(k) && k !== CACHE_NAME).map((k) => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
+});
+
+self.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   e.respondWith(
-    caches.match(e.request).then((cached) => cached || fetch(e.request).then((resp) => {
-      const clone = resp.clone();
-      caches.open(CACHE_NAME).then((c) => c.put(e.request, clone)).catch(() => {});
+    networkFetch(e.request).then((resp) => {
+      putCache(e.request, resp);
       return resp;
-    }).catch(() => caches.match("./index.html")))
+    }).catch(() =>
+      matchCached(e.request).then((cached) => cached || caches.match("./index.html", { ignoreSearch: true }))
+    )
   );
 });
