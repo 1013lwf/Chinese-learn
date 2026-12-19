@@ -1,0 +1,1689 @@
+(function () {
+  "use strict";
+
+  const C = window.CHAPTERS || [];
+  const KEY = "chinese_learn_g5_state_v1";
+  const QMAP = {};
+  const ALL_QS = [];
+
+  C.forEach((ch) => {
+    (ch.questions || []).forEach((q) => {
+      if (!q.type) q.type = "choice";
+      const enriched = Object.assign({ chId: ch.id, chNum: ch.num, chTitle: ch.title }, q);
+      QMAP[q.id] = enriched;
+      ALL_QS.push(enriched);
+    });
+  });
+
+  const QTYPES = {
+    all: { name: "全部题型", ico: "🎯", cls: "type-all" },
+    choice: { name: "选择题", ico: "🅰️", cls: "type-choice" },
+    fill: { name: "填空题", ico: "✏️", cls: "type-fill" },
+    reading: { name: "阅读理解", ico: "📖", cls: "type-reading" },
+    short: { name: "简答题", ico: "💬", cls: "type-short" },
+    dictation: { name: "默写题", ico: "📝", cls: "type-dictation" }
+  };
+
+  const LEVELS = [
+    { lv: 1, name: "启蒙小书童", minXp: 0 },
+    { lv: 2, name: "识字小能手", minXp: 60 },
+    { lv: 3, name: "诗词小秀才", minXp: 150 },
+    { lv: 4, name: "词语小举人", minXp: 280 },
+    { lv: 5, name: "博学小状元", minXp: 450 },
+    { lv: 6, name: "语文大探险家", minXp: 650 }
+  ];
+
+  const ACCESSORIES = [
+    { id: "scholar_hat", name: "书生小帽", ico: "🎓", cost: 6, desc: "朱红书童帽，满满书卷气" },
+    { id: "bamboo_leaf", name: "翠竹新芽", ico: "🎋", cost: 8, desc: "清新竹叶戴头上，灵感不断" },
+    { id: "glasses", name: "智慧眼镜", ico: "👓", cost: 10, desc: "金色圆框眼镜，火眼金睛辨错字" },
+    { id: "red_scarf", name: "朱砂围巾", ico: "🧣", cost: 12, desc: "温暖中国红围巾，元气满满" },
+    { id: "crown", name: "状元金冠", ico: "👑", cost: 18, desc: "闪耀状元金冠，独占鳌头" },
+    { id: "cape", name: "诗仙披风", ico: "🦸", cost: 24, desc: "青竹侠客披风，出口成章" }
+  ];
+
+  const BADGES = [
+    { id: "first_ok", ico: "🌱", name: "初试锋芒", desc: "首次答对 1 道语文题" },
+    { id: "combo3", ico: "✨", name: "妙笔生花", desc: "连续答对 3 题" },
+    { id: "combo5", ico: "🔥", name: "出口成章", desc: "连续答对 5 题" },
+    { id: "full_star", ico: "🌟", name: "一举夺魁", desc: "任意章节获得 3 星满星" },
+    { id: "slayer3", ico: "⚔️", name: "错题克星", desc: "在错题本消灭 3 只错题怪" },
+    { id: "arcade8", ico: "⚡", name: "极速诗仙", desc: "极速大挑战单局答对 8 题" },
+    { id: "all_units", ico: "📚", name: "博览群书", desc: "完成第一至八单元各 1 次闯关" },
+    { id: "rev_king", ico: "🏆", name: "状元及第", desc: "全书总复习获得 3 星通关" }
+  ];
+
+  function defaultState() {
+    return {
+      xp: 0,
+      stars: 0,
+      muted: false,
+      bestStars: {},
+      bestAcc: {},
+      cleared: {},
+      lastRoundIds: {},
+      mistakes: {},
+      slayedCount: 0,
+      totalCorrect: 0,
+      maxCombo: 0,
+      arcadeBest: 0,
+      ownedAcc: [],
+      equippedAcc: [],
+      badges: [],
+      lastTypeFilter: "all"
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (!raw) return defaultState();
+      const parsed = JSON.parse(raw);
+      const merged = Object.assign(defaultState(), parsed || {});
+      merged.bestStars = merged.bestStars || {};
+      merged.bestAcc = merged.bestAcc || {};
+      merged.cleared = merged.cleared || {};
+      merged.lastRoundIds = merged.lastRoundIds || {};
+      merged.mistakes = merged.mistakes || {};
+      merged.ownedAcc = Array.isArray(merged.ownedAcc) ? merged.ownedAcc : [];
+      merged.equippedAcc = Array.isArray(merged.equippedAcc) ? merged.equippedAcc : [];
+      merged.badges = Array.isArray(merged.badges) ? merged.badges : [];
+      return merged;
+    } catch {
+      return defaultState();
+    }
+  }
+
+  let S = loadState();
+  function saveState() {
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {}
+  }
+
+  function getLevel(xp) {
+    let cur = LEVELS[0];
+    let next = LEVELS[1];
+    for (let i = 0; i < LEVELS.length; i++) {
+      if (xp >= LEVELS[i].minXp) {
+        cur = LEVELS[i];
+        next = LEVELS[i + 1] || null;
+      }
+    }
+    const pct = next ? Math.min(100, Math.round(((xp - cur.minXp) / (next.minXp - cur.minXp)) * 100)) : 100;
+    return { cur, next, pct };
+  }
+
+  function grantBadge(id) {
+    if (S.badges.includes(id)) return;
+    S.badges.push(id);
+    const b = BADGES.find((x) => x.id === id);
+    if (b) showToast("🏅 解锁勋章：" + b.name);
+  }
+
+  let actx = null;
+  function audio() {
+    if (S.muted) return null;
+    try {
+      if (!actx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) actx = new AC();
+      }
+      if (actx && actx.state === "suspended") actx.resume();
+      return actx;
+    } catch {
+      return null;
+    }
+  }
+
+  function tone(freq, dur, type = "sine", vol = 0.13, delay = 0) {
+    const ctx = audio();
+    if (!ctx) return;
+    try {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      const t = ctx.currentTime + delay;
+      o.type = type;
+      o.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.start(t);
+      o.stop(t + dur + 0.02);
+    } catch {}
+  }
+
+  const SFX = {
+    click() { tone(540, 0.05, "triangle", 0.07); },
+    correct(combo = 1) {
+      const base = 523.25 * Math.pow(1.06, Math.min(combo - 1, 6));
+      tone(base, 0.12, "sine", 0.14, 0);
+      tone(base * 1.25, 0.17, "triangle", 0.14, 0.08);
+      if (combo >= 3) tone(base * 1.5, 0.22, "sine", 0.13, 0.16);
+    },
+    wrong() {
+      tone(240, 0.13, "sawtooth", 0.07, 0);
+      tone(185, 0.19, "triangle", 0.08, 0.09);
+    },
+    coin() {
+      tone(987.77, 0.09, "sine", 0.12, 0);
+      tone(1318.5, 0.18, "sine", 0.12, 0.07);
+    },
+    fanfare() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 0.22, "triangle", 0.14, i * 0.09));
+    }
+  };
+
+  function showToast(text) {
+    document.querySelectorAll(".float-toast").forEach((t) => t.remove());
+    const el = document.createElement("div");
+    el.className = "float-toast";
+    el.textContent = text;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1180);
+  }
+
+  function burstConfetti(count = 24) {
+    const colors = ["#c84b31", "#e0912a", "#2f4a8a", "#3b82f6", "#a855f7", "#f59e0b"];
+    for (let i = 0; i < count; i++) {
+      const el = document.createElement("div");
+      el.className = "confetti-piece";
+      el.style.left = (20 + Math.random() * 60) + "vw";
+      el.style.top = (22 + Math.random() * 18) + "vh";
+      el.style.background = colors[i % colors.length];
+      el.style.setProperty("--dx", ((Math.random() - 0.5) * 260) + "px");
+      el.style.setProperty("--dy", (120 + Math.random() * 220) + "px");
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 980);
+    }
+  }
+
+  function mascotSvg(mood = "idle", size = 76) {
+    const eq = S.equippedAcc || [];
+    const has = (id) => eq.includes(id);
+    const animCls = mood === "happy" || mood === "cheer" ? "bounce" : mood === "oops" ? "shake" : "";
+
+    const cape = has("cape")
+      ? '<path d="M18 76 Q50 96 82 76 L90 96 Q50 104 10 96 Z" fill="#2f4a8a" stroke="#1c315c" stroke-width="2"/>'
+      : "";
+    const scarf = has("red_scarf")
+      ? '<path d="M27 72 Q50 84 73 72 L75 82 Q50 92 25 82 Z" fill="#c84b31"/><rect x="56" y="77" width="10" height="17" rx="4" fill="#b03a23"/>'
+      : "";
+    const hat = has("scholar_hat")
+      ? '<polygon points="24,25 50,9 76,25 50,33" fill="#c84b31" stroke="#8c261c" stroke-width="2"/><circle cx="50" cy="11" r="4.5" fill="#f5c542"/>'
+      : "";
+    const bamboo = has("bamboo_leaf")
+      ? '<path d="M50 20 Q56 6 68 8 Q60 18 50 20 Z" fill="#2d9d6a"/><path d="M50 20 Q42 8 33 12 Q42 20 50 20 Z" fill="#46b881"/>'
+      : "";
+    const crown = has("crown")
+      ? '<polygon points="31,24 36,10 45,18 50,6 55,18 64,10 69,24" fill="#f5b82e" stroke="#b4690e" stroke-width="2"/><circle cx="50" cy="16" r="2.5" fill="#c84b31"/>'
+      : "";
+    const glasses = has("glasses")
+      ? '<circle cx="37" cy="48" r="9.5" fill="rgba(255,255,255,0.22)" stroke="#d9822b" stroke-width="2.4"/><circle cx="63" cy="48" r="9.5" fill="rgba(255,255,255,0.22)" stroke="#d9822b" stroke-width="2.4"/><line x1="46.5" y1="48" x2="53.5" y2="48" stroke="#d9822b" stroke-width="2.4"/>'
+      : "";
+
+    let eyes =
+      '<circle cx="37" cy="48" r="3.8" fill="#fff"/><circle cx="37.8" cy="48" r="2" fill="#1e2428"/>' +
+      '<circle cx="63" cy="48" r="3.8" fill="#fff"/><circle cx="62.2" cy="48" r="2" fill="#1e2428"/>';
+    let mouth = '<path d="M44 61 Q50 66 56 61" fill="none" stroke="#262b30" stroke-width="2.4" stroke-linecap="round"/>';
+
+    if (mood === "happy" || mood === "cheer") {
+      eyes =
+        '<path d="M32 49 Q37 43 42 49" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>' +
+        '<path d="M58 49 Q63 43 68 49" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>';
+      mouth = '<path d="M42 60 Q50 70 58 60 Z" fill="#e06358" stroke="#262b30" stroke-width="2"/>';
+    } else if (mood === "think") {
+      eyes =
+        '<circle cx="37" cy="47" r="3.6" fill="#fff"/><circle cx="38.5" cy="46" r="2" fill="#1e2428"/>' +
+        '<circle cx="63" cy="47" r="3.6" fill="#fff"/><circle cx="64.5" cy="46" r="2" fill="#1e2428"/>';
+      mouth = '<circle cx="50" cy="63" r="3" fill="#262b30"/>';
+    } else if (mood === "oops") {
+      eyes =
+        '<path d="M33 45 L41 51 M41 45 L33 51" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/>' +
+        '<path d="M59 45 L67 51 M67 45 L59 51" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/>';
+      mouth = '<path d="M44 65 Q50 60 56 65" fill="none" stroke="#262b30" stroke-width="2.3" stroke-linecap="round"/>';
+    }
+
+    return (
+      '<svg class="mascot-svg ' + animCls + '" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" aria-hidden="true">' +
+      cape +
+      '<circle cx="26" cy="28" r="11" fill="#262b30"/>' +
+      '<circle cx="74" cy="28" r="11" fill="#262b30"/>' +
+      '<ellipse cx="50" cy="54" rx="31" ry="27" fill="#fffdf8" stroke="#262b30" stroke-width="2.8"/>' +
+      '<ellipse cx="37" cy="49" rx="9" ry="11" transform="rotate(-12 37 49)" fill="#262b30"/>' +
+      '<ellipse cx="63" cy="49" rx="9" ry="11" transform="rotate(12 63 49)" fill="#262b30"/>' +
+      eyes +
+      '<ellipse cx="27" cy="58" rx="5.5" ry="3.3" fill="#ff9f9f" opacity="0.72"/>' +
+      '<ellipse cx="73" cy="58" rx="5.5" ry="3.3" fill="#ff9f9f" opacity="0.72"/>' +
+      '<ellipse cx="50" cy="56" rx="4.5" ry="3" fill="#262b30"/>' +
+      mouth +
+      glasses +
+      scarf +
+      bamboo +
+      hat +
+      crown +
+      "</svg>"
+    );
+  }
+
+  function monsterSvg(size = 44) {
+    return (
+      '<svg viewBox="0 0 64 64" width="' + size + '" height="' + size + '" aria-hidden="true">' +
+      '<ellipse cx="32" cy="36" rx="22" ry="20" fill="#e06358" stroke="#8c261c" stroke-width="2.5"/>' +
+      '<polygon points="16,22 22,8 28,20" fill="#f59e0b" stroke="#8c261c" stroke-width="2"/>' +
+      '<polygon points="48,22 42,8 36,20" fill="#f59e0b" stroke="#8c261c" stroke-width="2"/>' +
+      '<circle cx="24" cy="34" r="5" fill="#fff"/><circle cx="25" cy="34" r="2.4" fill="#222"/>' +
+      '<circle cx="40" cy="34" r="5" fill="#fff"/><circle cx="39" cy="34" r="2.4" fill="#222"/>' +
+      '<path d="M23 46 Q32 41 41 46" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>' +
+      "</svg>"
+    );
+  }
+
+  function esc(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function qType(q) { return (q && q.type) || "choice"; }
+
+  function typeBadge(type) {
+    const meta = QTYPES[type] || QTYPES.choice;
+    return '<span class="type-badge ' + meta.cls + '">' + meta.ico + " " + meta.name + "</span>";
+  }
+
+  function toHalfWidth(str) {
+    return String(str || "").replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, " ");
+  }
+
+  function normalizeAnswer(str, stripPunct) {
+    let s = toHalfWidth(String(str || "")).trim().toLowerCase();
+    s = s.replace(/\s+/g, "");
+    s = s.replace(/[“”"']/g, "").replace(/[‘’]/g, "");
+    if (stripPunct) {
+      s = s.replace(/[，。！？；：、,.!?;:·…—\-～~（）()《》〈〉【】\[\]]/g, "");
+    } else {
+      s = s.replace(/,/g, "，").replace(/\./g, "。").replace(/!/g, "！").replace(/\?/g, "？")
+        .replace(/:/g, "：").replace(/;/g, "；");
+    }
+    return s;
+  }
+
+  function answersMatch(user, accepted, loosePunct) {
+    const u = normalizeAnswer(user, loosePunct);
+    if (!u) return false;
+    return (accepted || []).some((a) => normalizeAnswer(a, loosePunct) === u);
+  }
+
+  function gradeFill(q, values) {
+    const blanks = q.blanks || [];
+    const details = blanks.map((b, i) => {
+      const val = (values && values[i]) || "";
+      const ok = answersMatch(val, b.answers || [], true);
+      return { ok, user: val, expect: (b.answers && b.answers[0]) || "" };
+    });
+    return { ok: details.length > 0 && details.every((d) => d.ok), details };
+  }
+
+  function gradeShort(q, text) {
+    const raw = String(text || "").trim();
+    const hits = [];
+    const misses = [];
+    (q.keywords || []).forEach((kw) => {
+      const ok = (kw.any || []).some((k) => raw.indexOf(k) !== -1);
+      (ok ? hits : misses).push(kw.label || "要点");
+    });
+    const need = q.minHits || Math.max(1, Math.ceil((q.keywords || []).length * 0.5));
+    const longEnough = raw.length >= (q.minChars || 6);
+    return { ok: longEnough && hits.length >= need, hits, misses, chars: raw.length, need };
+  }
+
+  function stripForDictation(str) {
+    return normalizeAnswer(str, true);
+  }
+
+  function diffDictation(user, standard) {
+    const u = stripForDictation(user);
+    const s = stripForDictation(standard);
+    const n = u.length;
+    const m = s.length;
+    const dp = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0));
+    for (let i = 0; i <= n; i++) dp[i][0] = i;
+    for (let j = 0; j <= m; j++) dp[0][j] = j;
+    for (let i = 1; i <= n; i++) {
+      for (let j = 1; j <= m; j++) {
+        const cost = u[i - 1] === s[j - 1] ? 0 : 1;
+        dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      }
+    }
+    const ops = [];
+    let i = n;
+    let j = m;
+    while (i > 0 || j > 0) {
+      if (i > 0 && j > 0 && u[i - 1] === s[j - 1] && dp[i][j] === dp[i - 1][j - 1]) {
+        ops.push({ t: "ok", ch: u[i - 1] });
+        i--; j--;
+      } else if (i > 0 && j > 0 && dp[i][j] === dp[i - 1][j - 1] + 1) {
+        ops.push({ t: "bad", ch: u[i - 1], expect: s[j - 1] });
+        i--; j--;
+      } else if (j > 0 && dp[i][j] === dp[i][j - 1] + 1) {
+        ops.push({ t: "miss", ch: s[j - 1] });
+        j--;
+      } else {
+        ops.push({ t: "extra", ch: u[i - 1] });
+        i--;
+      }
+    }
+    ops.reverse();
+    const ok = u.length > 0 && u === s;
+    return { ok, ops, userPlain: u, stdPlain: s };
+  }
+
+  function gradeChoice(q, chosen) {
+    return { ok: chosen === q.ans, chosen };
+  }
+
+  function prepareQuestion(q) {
+    const type = qType(q);
+    const base = Object.assign({}, q, {
+      raw: q,
+      type,
+      id: q.id,
+      chId: q.chId,
+      tag: q.tag || "语文闯关",
+      hint: q.hint,
+      explain: q.explain
+    });
+    if (type === "choice") {
+      const indexed = (q.opts || []).map((text, idx) => ({ text, isRight: idx === q.ans }));
+      const mixed = q.keepOrder ? indexed : shuffle(indexed);
+      base.opts = mixed.map((o) => o.text);
+      base.ans = mixed.findIndex((o) => o.isRight);
+    }
+    if (type === "reading") {
+      base.items = (q.items || []).map((it, idx) => prepareQuestion(Object.assign({
+        id: (q.id || "r") + "_s" + idx,
+        chId: q.chId
+      }, it, { type: it.type || "choice" })));
+    }
+    return base;
+  }
+
+  function questionsOfType(ch, type) {
+    return (ch.questions || []).filter((q) => qType(q) === type);
+  }
+
+  function typeCounts(ch) {
+    const counts = { choice: 0, fill: 0, reading: 0, short: 0, dictation: 0 };
+    (ch.questions || []).forEach((q) => { counts[qType(q)] = (counts[qType(q)] || 0) + 1; });
+    return counts;
+  }
+
+  function pickAvoiding(pool, n, prevSet) {
+    const fresh = shuffle(pool.filter((q) => !prevSet.has(q.id)));
+    const seen = shuffle(pool.filter((q) => prevSet.has(q.id)));
+    return fresh.concat(seen).slice(0, n);
+  }
+
+  function drawChapterRound(ch, typeFilter) {
+    const filter = typeFilter || "all";
+    const prev = new Set(S.lastRoundIds[ch.id] || []);
+    let picked = [];
+    if (filter !== "all") {
+      const pool = questionsOfType(ch, filter);
+      const count = Math.min(ch.roundSize || 8, pool.length);
+      picked = pickAvoiding(pool, count, prev);
+    } else {
+      const quotas = ch.id === "rev"
+        ? { choice: 2, fill: 2, reading: 2, short: 2, dictation: 2 }
+        : { choice: 2, fill: 2, reading: 1, short: 1, dictation: 2 };
+      const used = new Set();
+      ["choice", "fill", "reading", "short", "dictation"].forEach((t) => {
+        const pool = questionsOfType(ch, t).filter((q) => !used.has(q.id));
+        pickAvoiding(pool, quotas[t] || 0, prev).forEach((q) => {
+          picked.push(q);
+          used.add(q.id);
+        });
+      });
+      const need = Math.min(ch.roundSize || 8, ch.questions.length);
+      if (picked.length < need) {
+        pickAvoiding(ch.questions.filter((q) => !used.has(q.id)), need - picked.length, prev).forEach((q) => picked.push(q));
+      }
+      picked = shuffle(picked).slice(0, need);
+    }
+    S.lastRoundIds[ch.id] = picked.map((q) => q.id);
+    S.lastTypeFilter = filter;
+    saveState();
+    return picked.map((q) => prepareQuestion(Object.assign({ chId: ch.id }, q)));
+  }
+
+  function isArcadeFriendly(q) {
+    const t = qType(q);
+    if (t === "choice") return true;
+    if (t === "fill") {
+      if (q.arcade) return true;
+      const blanks = q.blanks || [];
+      if (blanks.length !== 1) return false;
+      const ans = ((blanks[0].answers || [])[0] || "").replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, "");
+      return ans.length > 0 && ans.length <= 8;
+    }
+    if (t === "dictation") {
+      if (q.arcade || q.fast) return true;
+      const ans = stripForDictation(q.answer || "");
+      return ans.length > 0 && ans.length <= 16;
+    }
+    return false;
+  }
+
+  function arcadePool() {
+    return ALL_QS.filter(isArcadeFriendly);
+  }
+
+  function starsText(n) {
+    let s = "";
+    for (let i = 0; i < 3; i++) s += i < n ? "⭐" : "☆";
+    return s;
+  }
+
+  function chById(id) { return C.find((c) => c.id === id); }
+
+  function correctAnswerText(q) {
+    const t = qType(q);
+    if (t === "choice") return (q.opts && q.opts[q.ans]) || "";
+    if (t === "fill") return (q.blanks || []).map((b) => (b.answers && b.answers[0]) || "").join(" / ");
+    if (t === "short") return q.sample || "见参考范例";
+    if (t === "dictation") return q.answer || "";
+    if (t === "reading") {
+      return (q.items || []).map((it, i) => (i + 1) + ". " + correctAnswerText(it)).join("；");
+    }
+    return "";
+  }
+
+  function passageParas(passage) {
+    if (!passage) return [];
+    if (passage.paras && passage.paras.length) return passage.paras;
+    const text = String(passage.text || "").trim();
+    if (!text) return [];
+    const byNl = text.split(/\n+/).map((s) => s.trim()).filter(Boolean);
+    if (byNl.length > 1) return byNl;
+    const parts = text.match(/[^。]+。?/g) || [text];
+    return parts.map((s) => s.trim()).filter(Boolean);
+  }
+
+  const root = document.getElementById("app");
+  let view = "menu";
+  let curChId = null;
+  let round = null;
+  let arcade = null;
+  let mistakeFilter = "all";
+  let pendingTypeFilter = "all";
+
+  function stopArcadeTimer() {
+    if (arcade && arcade.timerId) {
+      clearInterval(arcade.timerId);
+      arcade.timerId = null;
+    }
+  }
+
+  function header() {
+    const lv = getLevel(S.xp);
+    return (
+      '<header class="top">' +
+        '<div class="brand" data-go="menu"><span class="brand-seal">语</span><span class="brand-text">语文乐园</span></div>' +
+        '<nav class="grade-switch" aria-label="年级切换">' +
+          '<a class="gs-link" href="../" title="三年级上册"><span class="gs-full">三年级上册</span><span class="gs-short">三上</span></a>' +
+          '<a class="gs-link on" href="./" title="五年级上册"><span class="gs-full">五年级上册</span><span class="gs-short">五上</span></a>' +
+        "</nav>" +
+        '<div class="top-stats">' +
+          '<span class="pill lv">Lv.' + lv.cur.lv + ' <span class="lv-name">' + lv.cur.name + "</span></span>" +
+          '<span class="pill stars">⭐ ' + S.stars + "</span>" +
+          '<button class="icon-btn" id="btn-mute" title="开关音效" aria-label="开关音效">' + (S.muted ? "🔇" : "🔊") + "</button>" +
+        "</div>" +
+      "</header>"
+    );
+  }
+
+  function bindCommon() {
+    const muteBtn = document.getElementById("btn-mute");
+    if (muteBtn) {
+      muteBtn.onclick = () => {
+        S.muted = !S.muted;
+        saveState();
+        muteBtn.textContent = S.muted ? "🔇" : "🔊";
+        if (!S.muted) SFX.click();
+      };
+    }
+    root.querySelectorAll("[data-go]").forEach((el) => {
+      el.onclick = () => {
+        SFX.click();
+        const dest = el.getAttribute("data-go");
+        if (dest === "menu") renderMenu();
+        else if (dest === "mistakes") renderMistakes("all");
+        else if (dest === "arcade") startArcade();
+        else if (dest === "shop") renderShop();
+      };
+    });
+  }
+
+  function renderMenu() {
+    stopArcadeTimer();
+    view = "menu";
+    const lv = getLevel(S.xp);
+    const mCount = Object.keys(S.mistakes).length;
+    const totalStars = C.reduce((acc, ch) => acc + (S.bestStars[ch.id] || 0), 0);
+    const maxStars = C.length * 3;
+    const greeting =
+      mCount > 0
+        ? "墨宝发现错题本里有 " + mCount + " 只错题怪，先去消灭它们，或者挑一个单元闯关吧！"
+        : S.totalCorrect === 0
+        ? "你好呀！我是小熊猫墨宝，陪你一起闯关《五年级上册语文》全书 9 大关卡！现在有选择、填空、阅读、简答、默写五种题型哦！"
+        : "太棒了！你已经累计答对 " + S.totalCorrect + " 题，继续向“语文大探险家”进发吧！";
+
+    const cardsHtml = C.map((ch) => {
+      const bs = S.bestStars[ch.id] || 0;
+      const ba = S.bestAcc[ch.id];
+      const isRev = ch.id === "rev";
+      const tc = typeCounts(ch);
+      return (
+        '<article class="card ' + (isRev ? "review-card" : "") + '" style="--accent:' + ch.color + '">' +
+          '<div class="card-top">' +
+            '<div>' +
+              '<span class="ch-badge">' + esc(ch.num) + "</span>" +
+              '<h3><span>' + ch.icon + "</span>" + esc(ch.title) + "</h3>" +
+            "</div>" +
+            '<div class="stars-txt" title="最高星级">' + starsText(bs) + "</div>" +
+          "</div>" +
+          '<div class="card-sub">' + esc(ch.subtitle) + "</div>" +
+          '<div class="card-meta">' +
+            '<span>题库 ' + ch.questions.length + " 题 · 每轮 " + (ch.roundSize || 8) + " 题</span>" +
+            '<span>' + (ba != null ? "最高正确率 " + ba + "%" : "未挑战") + "</span>" +
+          "</div>" +
+          '<div class="type-mini">选' + tc.choice + " · 填" + tc.fill + " · 阅" + tc.reading + " · 简" + tc.short + " · 默" + tc.dictation + "</div>" +
+          '<div class="type-filter-row">' +
+            ["all", "choice", "fill", "reading", "short", "dictation"].map((t) => (
+              '<button class="chip type-chip" data-play-type="' + ch.id + '" data-type="' + t + '">' +
+                (QTYPES[t].ico + " " + (t === "all" ? "综合" : QTYPES[t].name.replace("题", ""))) +
+              "</button>"
+            )).join("") +
+          "</div>" +
+          '<div class="card-actions">' +
+            '<button class="btn soft" data-lesson="' + ch.id + '">📖 学一学</button>' +
+            '<button class="btn ' + (isRev ? "gold" : "primary") + '" data-play="' + ch.id + '">🚀 综合闯关</button>' +
+          "</div>" +
+        "</article>"
+      );
+    }).join("");
+
+    root.innerHTML =
+      header() +
+      '<main class="menu">' +
+        '<section class="hero">' +
+          '<div class="mascot-wrap">' + mascotSvg("idle", 76) + "</div>" +
+          '<div class="hero-info">' +
+            '<div class="hero-title">小熊猫墨宝 · 五年级上册 <span class="lv-tag">' + lv.cur.name + "</span></div>" +
+            '<div class="speech">' + esc(greeting) + "</div>" +
+            '<div class="xp-row">' +
+              '<span>经验 ' + S.xp + (lv.next ? " / " + lv.next.minXp : " (满级)") + "</span>" +
+              '<span class="bar"><i style="width:' + lv.pct + '%"></i></span>' +
+              '<span>通关星 ' + totalStars + "/" + maxStars + "</span>" +
+            "</div>" +
+          "</div>" +
+        "</section>" +
+        '<section class="quick-modes">' +
+          '<button class="mode-card mistakes" data-go="mistakes">' +
+            (mCount > 0 ? '<span class="badge-dot">' + mCount + "</span>" : "") +
+            '<span class="mode-ico">👾</span>' +
+            '<span class="mode-name">错题本</span>' +
+            '<span class="mode-sub">' + (mCount > 0 ? "消灭错题怪" : "暂无错题") + "</span>" +
+          "</button>" +
+          '<button class="mode-card arcade" data-go="arcade">' +
+            '<span class="mode-ico">⚡</span>' +
+            '<span class="mode-name">极速挑战</span>' +
+            '<span class="mode-sub">' + (S.arcadeBest > 0 ? "最高 " + S.arcadeBest + " 题" : "60秒3颗心") + "</span>" +
+          "</button>" +
+          '<button class="mode-card shop" data-go="shop">' +
+            '<span class="mode-ico">🎀</span>' +
+            '<span class="mode-name">装扮勋章</span>' +
+            '<span class="mode-sub">已获 ' + S.badges.length + "/" + BADGES.length + " 枚</span>" +
+          "</button>" +
+        "</section>" +
+        '<div class="sec-head"><h2>📚 课本闯关地图（共 9 章）</h2><span>全书题库 ' + ALL_QS.length + " 题 · 五种题型</span></div>" +
+        '<section class="grid">' + cardsHtml + "</section>" +
+      "</main>";
+
+    bindCommon();
+    root.querySelectorAll("[data-lesson]").forEach((b) => {
+      b.onclick = () => { SFX.click(); renderLesson(b.getAttribute("data-lesson")); };
+    });
+    root.querySelectorAll("[data-play]").forEach((b) => {
+      b.onclick = () => { SFX.click(); startChapterRound(b.getAttribute("data-play"), "all"); };
+    });
+    root.querySelectorAll("[data-play-type]").forEach((b) => {
+      b.onclick = () => {
+        SFX.click();
+        startChapterRound(b.getAttribute("data-play-type"), b.getAttribute("data-type"));
+      };
+    });
+  }
+
+  function renderLesson(chId) {
+    stopArcadeTimer();
+    const ch = chById(chId);
+    if (!ch) return renderMenu();
+    view = "lesson";
+    curChId = chId;
+
+    const cardsHtml = ch.cards.map((c) => (
+      '<article class="kcard">' +
+        '<div class="kcard-head"><h3>' + esc(c.title) + '</h3><span class="kbadge">' + esc(c.badge) + "</span></div>" +
+        "<ul>" + c.items.map((it) => "<li>" + esc(it) + "</li>").join("") + "</ul>" +
+      "</article>"
+    )).join("");
+
+    root.innerHTML =
+      header() +
+      '<main class="lesson">' +
+        '<div class="subbar">' +
+          '<button class="btn soft sm" data-go="menu">← 首页</button>' +
+          '<h2>' + ch.icon + " " + esc(ch.num) + " · " + esc(ch.title) + "</h2>" +
+          '<button class="btn primary sm" id="btn-go-play">去闯关</button>' +
+        "</div>" +
+        '<div class="lesson-list">' + cardsHtml + "</div>" +
+        '<div class="lesson-foot">' +
+          '<button class="btn soft" data-go="menu">返回地图</button>' +
+          '<button class="btn primary" id="btn-go-play2">🚀 学完了，马上闯关！</button>' +
+        "</div>" +
+      "</main>";
+
+    bindCommon();
+    document.getElementById("btn-go-play").onclick = () => { SFX.click(); startChapterRound(chId, "all"); };
+    document.getElementById("btn-go-play2").onclick = () => { SFX.click(); startChapterRound(chId, "all"); };
+  }
+
+  function blankRound(partial) {
+    return Object.assign({
+      idx: 0,
+      correct: 0,
+      combo: 0,
+      maxCombo: 0,
+      answered: false,
+      chosen: -1,
+      hintOpen: false,
+      starsEarned: 0,
+      xpEarned: 0,
+      fillValues: [],
+      textValue: "",
+      grade: null,
+      selfEval: null,
+      passageOpen: true,
+      readingAnswers: {},
+      readingGrade: null
+    }, partial);
+  }
+
+  function startChapterRound(chId, typeFilter) {
+    stopArcadeTimer();
+    const ch = chById(chId);
+    if (!ch) return renderMenu();
+    const filter = typeFilter || "all";
+    const qs = drawChapterRound(ch, filter);
+    if (!qs.length) {
+      showToast("这一题型暂时没有题目");
+      return renderMenu();
+    }
+    curChId = chId;
+    pendingTypeFilter = filter;
+    round = blankRound({
+      chId,
+      mode: "chapter",
+      typeFilter: filter,
+      title: ch.num + " · " + ch.title + (filter === "all" ? " · 综合闯关" : " · " + QTYPES[filter].name),
+      qs
+    });
+    view = "practice";
+    renderPractice("idle");
+  }
+
+  function startMistakeReview(filterCh = "all") {
+    stopArcadeTimer();
+    const list = Object.values(S.mistakes)
+      .filter((m) => (filterCh === "all" || m.chId === filterCh) && QMAP[m.id])
+      .map((m) => prepareQuestion(QMAP[m.id]));
+    if (list.length === 0) {
+      showToast("错题本已经清空啦！");
+      return renderMistakes("all");
+    }
+    round = blankRound({
+      chId: filterCh,
+      mode: "mistakes",
+      typeFilter: "all",
+      title: "⚔️ 消灭错题怪",
+      qs: shuffle(list).slice(0, 10)
+    });
+    view = "mistake-review";
+    renderPractice("idle");
+  }
+
+  function recordMistake(q) {
+    const prev = S.mistakes[q.id];
+    S.mistakes[q.id] = {
+      id: q.id,
+      chId: q.chId,
+      wrongCount: (prev ? prev.wrongCount : 0) + 1,
+      lastWrong: Date.now()
+    };
+  }
+
+  function applyCorrect(r, q) {
+    r.correct++;
+    r.combo++;
+    if (r.combo > r.maxCombo) r.maxCombo = r.combo;
+    if (r.combo > S.maxCombo) S.maxCombo = r.combo;
+    S.totalCorrect++;
+    const bonusXp = r.combo >= 3 ? 12 : r.combo === 2 ? 9 : 7;
+    S.xp += bonusXp;
+    r.xpEarned += bonusXp;
+    SFX.correct(r.combo);
+    grantBadge("first_ok");
+    if (r.combo >= 3) {
+      grantBadge("combo3");
+      burstConfetti(16);
+      showToast("🔥 " + r.combo + " 连击！妙笔生花 +" + bonusXp + "经验");
+    } else if (r.combo === 2) {
+      showToast("✨ 2 连击！+" + bonusXp + "经验");
+    }
+    if (r.combo >= 5) grantBadge("combo5");
+    if (r.mode === "mistakes" && S.mistakes[q.id]) {
+      delete S.mistakes[q.id];
+      S.slayedCount = (S.slayedCount || 0) + 1;
+      burstConfetti(20);
+      showToast("⚔️ 消灭 1 只错题怪！");
+      if (S.slayedCount >= 3) grantBadge("slayer3");
+    }
+    saveState();
+  }
+
+  function applyWrong(r, q) {
+    r.combo = 0;
+    SFX.wrong();
+    recordMistake(q);
+    saveState();
+  }
+
+  function collectFillValues() {
+    return Array.from(root.querySelectorAll("[data-blank]")).map((el) => el.value);
+  }
+
+  function collectTextValue() {
+    const el = document.getElementById("answer-text");
+    return el ? el.value : "";
+  }
+
+  function renderFillInputs(q, values, answered, details) {
+    const blanks = q.blanks || [];
+    return (
+      '<div class="fill-list">' +
+        blanks.map((b, i) => {
+          const val = (values && values[i]) || "";
+          const det = details && details[i];
+          let cls = "fill-input";
+          if (answered && det) cls += det.ok ? " ok" : " bad";
+          return (
+            '<label class="fill-item">' +
+              '<span class="fill-no">第' + (i + 1) + "空</span>" +
+              '<input class="' + cls + '" data-blank="' + i + '" value="' + esc(val) + '" ' +
+                (answered ? "readonly" : "") +
+                ' placeholder="请填写答案" autocomplete="off" enterkeyhint="done">' +
+              (answered && det && !det.ok ? '<span class="fill-expect">参考：' + esc(det.expect) + "</span>" : "") +
+            "</label>"
+          );
+        }).join("") +
+      "</div>"
+    );
+  }
+
+  function renderChoiceOpts(q, chosen, answered, prefix) {
+    const letters = ["A", "B", "C", "D", "E", "F"];
+    return (
+      '<div class="opts">' +
+        (q.opts || []).map((opt, i) => {
+          let cls = "opt";
+          if (answered) {
+            if (i === q.ans) cls += " correct";
+            else if (i === chosen) cls += " wrong";
+          }
+          return (
+            '<button class="' + cls + '" data-' + prefix + '="' + i + '" ' + (answered ? "disabled" : "") + ">" +
+              '<span class="opt-letter">' + letters[i] + "</span>" +
+              "<span>" + esc(opt) + "</span>" +
+            "</button>"
+          );
+        }).join("") +
+      "</div>"
+    );
+  }
+
+  function renderDictationDiff(grade) {
+    if (!grade) return "";
+    return (
+      '<div class="dict-diff">' +
+        grade.ops.map((op) => {
+          if (op.t === "ok") return '<span class="d-ok">' + esc(op.ch) + "</span>";
+          if (op.t === "bad") return '<span class="d-bad" title="应为 ' + esc(op.expect) + '">' + esc(op.ch) + "</span>";
+          if (op.t === "miss") return '<span class="d-miss" title="漏字">' + esc(op.ch) + "</span>";
+          return '<span class="d-extra" title="多字">' + esc(op.ch) + "</span>";
+        }).join("") +
+      "</div>" +
+      '<div class="dict-legend"><span class="d-ok">正确</span><span class="d-bad">错字</span><span class="d-miss">漏字</span><span class="d-extra">多字</span></div>'
+    );
+  }
+
+  function renderShortFeedback(q, grade, selfEval, readingIdx) {
+    if (!grade) return "";
+    const okAttr = readingIdx == null ? 'id="btn-self-ok"' : 'data-rself-ok="' + readingIdx + '"';
+    const retryAttr = readingIdx == null ? 'id="btn-self-retry"' : 'data-rself-retry="' + readingIdx + '"';
+    return (
+      '<div class="kw-box">' +
+        '<div><strong>命中要点：</strong>' + (grade.hits.length ? grade.hits.map((h) => '<span class="kw hit">' + esc(h) + "</span>").join("") : "暂未命中") + "</div>" +
+        '<div><strong>还可补充：</strong>' + (grade.misses.length ? grade.misses.map((h) => '<span class="kw miss">' + esc(h) + "</span>").join("") : "要点都写到啦") + "</div>" +
+      "</div>" +
+      '<div class="sample-box"><strong>参考范例：</strong>' + esc(q.sample || "") + "</div>" +
+      '<div class="points-box"><strong>得分要点：</strong><ul>' + (q.points || []).map((p) => "<li>" + esc(p) + "</li>").join("") + "</ul></div>" +
+      (!grade.ok
+        ? '<div class="self-eval">' +
+            '<div>如果你换了一种好说法，可以对照范例自己评一评：</div>' +
+            '<div class="q-actions">' +
+              '<button class="btn primary sm" ' + okAttr + (selfEval ? " disabled" : "") + ">我答对了</button>" +
+              '<button class="btn soft sm" ' + retryAttr + (selfEval ? " disabled" : "") + ">需要再练</button>" +
+            "</div>" +
+            (selfEval === "ok" ? '<div class="feedback ok">已按你的自评记为过关，继续加油表达！</div>' : "") +
+            (selfEval === "retry" ? '<div class="feedback bad">没关系，对照范例再练一次就会更棒！</div>' : "") +
+          "</div>"
+        : "")
+    );
+  }
+
+  function renderReadingBody(q, r) {
+    const paras = passageParas(q.passage);
+    const open = r.passageOpen !== false;
+    const answered = r.answered;
+    const itemsHtml = (q.items || []).map((it, idx) => {
+      const ans = r.readingAnswers[idx] || {};
+      const g = r.readingGrade && r.readingGrade[idx];
+      let body = "";
+      if (qType(it) === "choice") {
+        body = renderChoiceOpts(it, ans.chosen, answered, "ritem" + idx);
+      } else if (qType(it) === "fill") {
+        body = renderFillInputs(it, ans.fillValues, answered, g && g.details);
+      } else {
+        body =
+          '<textarea class="short-input" data-rshort="' + idx + '" rows="3" ' + (answered ? "readonly" : "") +
+          ' placeholder="写下你的想法">' + esc(ans.textValue || "") + "</textarea>";
+        if (answered && g) body += renderShortFeedback(it, g, ans.selfEval, idx);
+      }
+      return (
+        '<article class="subq">' +
+          '<div class="subq-head"><span class="subq-no">第' + (idx + 1) + "小题</span>" + typeBadge(qType(it)) +
+            '<span class="q-tag">' + esc(it.tag || "") + "</span></div>" +
+          '<p class="q-stem sub">' + esc(it.q) + "</p>" +
+          body +
+          (answered && g ? '<div class="sub-explain">' + (g.ok || ans.selfEval === "ok" ? "✅ " : "💡 ") + esc(it.explain || "") + "</div>" : "") +
+        "</article>"
+      );
+    }).join("");
+
+    return (
+      '<div class="read-card ' + (q.passage && q.passage.kind === "material" ? "material" : "") + '">' +
+        '<div class="read-head">' +
+          "<div><strong>" + esc((q.passage && q.passage.title) || "阅读短文") + "</strong>" +
+            '<div class="read-source">' + esc((q.passage && q.passage.source) || "") + "</div></div>" +
+          '<button class="btn soft sm" id="btn-toggle-passage">' + (open ? "收起短文" : "展开短文") + "</button>" +
+        "</div>" +
+        (open
+          ? '<div class="read-body">' + paras.map((p, i) => '<p><span class="para-no">' + (i + 1) + "</span>" + esc(p) + "</p>").join("") + "</div>"
+          : '<div class="read-fold">短文已收起，点“展开短文”可以继续阅读。</div>') +
+      "</div>" +
+      itemsHtml
+    );
+  }
+
+  function renderPractice(mood = "idle") {
+    const r = round;
+    if (!r || r.idx >= r.qs.length) return renderResult();
+    const q = r.qs[r.idx];
+    const total = r.qs.length;
+    const pct = Math.round(((r.idx + (r.answered ? 1 : 0)) / total) * 100);
+    const type = qType(q);
+
+    let bodyHtml = "";
+    if (type === "choice") {
+      bodyHtml = renderChoiceOpts(q, r.chosen, r.answered, "opt");
+    } else if (type === "fill") {
+      bodyHtml = renderFillInputs(q, r.fillValues, r.answered, r.grade && r.grade.details);
+    } else if (type === "short") {
+      bodyHtml =
+        '<div class="char-tip">已写 <span id="char-count">' + String(r.textValue || "").length + "</span> 字 · 建议至少 " + (q.minChars || 6) + " 字</div>" +
+        '<textarea class="short-input" id="answer-text" rows="5" ' + (r.answered ? "readonly" : "") +
+          ' placeholder="先看小锦囊，再写下你的想法">' + esc(r.textValue || "") + "</textarea>";
+      if (r.answered) bodyHtml += renderShortFeedback(q, r.grade, r.selfEval);
+    } else if (type === "dictation") {
+      bodyHtml =
+        (q.prompt ? '<div class="dict-prompt">提示：' + esc(q.prompt) + "</div>" : "") +
+        '<textarea class="short-input dict-input" id="answer-text" rows="4" ' + (r.answered ? "readonly" : "") +
+          ' placeholder="请在这里默写，标点全半角都可以">' + esc(r.textValue || "") + "</textarea>";
+      if (r.answered && r.grade) {
+        bodyHtml += renderDictationDiff(r.grade);
+        bodyHtml += '<div class="sample-box"><strong>标准原文：</strong>' + esc(q.answer || "") + "</div>";
+        if (q.easyWrong && q.easyWrong.length) {
+          bodyHtml += '<div class="points-box"><strong>易错提醒：</strong><ul>' + q.easyWrong.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul></div>";
+        }
+      }
+    } else if (type === "reading") {
+      bodyHtml = renderReadingBody(q, r);
+    }
+
+    let fbHtml = "";
+    if (r.answered) {
+      const ok = !!(r.grade && r.grade.ok) || r.selfEval === "ok";
+      fbHtml =
+        '<div class="feedback ' + (ok ? "ok" : "bad") + '">' +
+          '<div class="feedback-title">' +
+            (ok
+              ? (r.mode === "mistakes" ? "💥 错题怪被消灭啦！已自动移出错题本" : "✅ 回答正确！" + (r.combo >= 3 ? " 妙笔生花 " + r.combo + " 连击！" : r.combo >= 2 ? " " + r.combo + " 连击！" : ""))
+              : "💡 再仔细想想哦，这道题已自动收入错题本") +
+          "</div>" +
+          "<div><strong>解析：</strong>" + esc(q.explain || "") + "</div>" +
+        "</div>";
+    }
+
+    const needSubmit = type !== "choice";
+    const shortNeedSelf = type === "short" && r.answered && r.grade && !r.grade.ok && !r.selfEval;
+    const readingNeedSelf = type === "reading" && r.answered && (q.items || []).some((it, idx) => {
+      const g = r.readingGrade && r.readingGrade[idx];
+      const ans = r.readingAnswers[idx] || {};
+      return qType(it) === "short" && g && !g.ok && !ans.selfEval;
+    });
+
+    root.innerHTML =
+      header() +
+      '<main class="practice">' +
+        '<div class="subbar">' +
+          '<button class="btn soft sm" data-go="menu">← 首页</button>' +
+          "<h2>" + esc(r.title) + "</h2>" +
+          (r.mode === "chapter"
+            ? '<button class="btn outline sm" id="btn-reroll">🔄 换一组题</button>'
+            : '<button class="btn soft sm" data-go="mistakes">错题本</button>') +
+        "</div>" +
+        '<div class="track-box">' +
+          '<div class="track-top">' +
+            '<span>第 ' + (r.idx + 1) + " / " + total + " 题 · 已答对 " + r.correct + " 题</span>" +
+            (r.combo >= 2 ? '<span class="combo-badge">🔥 ' + r.combo + " 连击!</span>" : '<span>加油闯关</span>') +
+          "</div>" +
+          '<div class="track-rail">' +
+            '<div class="track-bg"><div class="track-fill" style="width:' + pct + '%"></div></div>' +
+            '<div class="track-runner" style="left:' + Math.max(7, Math.min(93, pct)) + '%">' + mascotSvg(mood, 38) + "</div>" +
+          "</div>" +
+        "</div>" +
+        '<section class="qbox">' +
+          '<div class="q-meta">' +
+            '<div class="q-meta-left">' + typeBadge(type) + '<span class="q-tag">' + esc(q.tag) + "</span></div>" +
+            (!r.answered ? '<button class="btn soft sm" id="btn-hint">💡 小锦囊</button>' : '<span style="font-size:12px;color:#6b7280">题号 ' + esc(q.id) + "</span>") +
+          "</div>" +
+          '<p class="q-stem">' + esc(q.q) + "</p>" +
+          (r.hintOpen && !r.answered ? '<div class="hint-box">💡 <strong>墨宝小锦囊：</strong>' + esc(q.hint || "再读一遍题目，抓住关键词。") + "</div>" : "") +
+          bodyHtml +
+          fbHtml +
+          '<div class="q-actions">' +
+            (!r.answered && needSubmit ? '<button class="btn primary" id="btn-submit">提交答案</button>' : "") +
+            (r.answered && !shortNeedSelf && !readingNeedSelf
+              ? '<button class="btn primary" id="btn-next">' + (r.idx + 1 < total ? "下一题 →" : "查看闯关成绩 🏆") + "</button>"
+              : "") +
+          "</div>" +
+        "</section>" +
+      "</main>";
+
+    bindCommon();
+    const reroll = document.getElementById("btn-reroll");
+    if (reroll) {
+      reroll.onclick = () => { SFX.click(); startChapterRound(r.chId, r.typeFilter || "all"); showToast("已为你换一组新题！"); };
+    }
+    const hintBtn = document.getElementById("btn-hint");
+    if (hintBtn) {
+      hintBtn.onclick = () => {
+        SFX.click();
+        if (type === "fill") r.fillValues = collectFillValues();
+        if (type === "short" || type === "dictation") r.textValue = collectTextValue();
+        if (type === "reading") captureReadingAnswers(q, r);
+        r.hintOpen = !r.hintOpen;
+        renderPractice("think");
+      };
+    }
+    const toggle = document.getElementById("btn-toggle-passage");
+    if (toggle) {
+      toggle.onclick = () => {
+        SFX.click();
+        captureReadingAnswers(q, r);
+        r.passageOpen = !r.passageOpen;
+        renderPractice(mood);
+      };
+    }
+    const textEl = document.getElementById("answer-text");
+    if (textEl) {
+      textEl.oninput = () => {
+        r.textValue = textEl.value;
+        const cc = document.getElementById("char-count");
+        if (cc) cc.textContent = String(textEl.value.length);
+      };
+    }
+
+    if (type === "choice" && !r.answered) {
+      root.querySelectorAll("[data-opt]").forEach((btn) => {
+        btn.onclick = () => submitCurrent(Number(btn.getAttribute("data-opt")));
+      });
+    }
+    if (type === "reading" && !r.answered) {
+      (q.items || []).forEach((it, idx) => {
+        if (qType(it) !== "choice") return;
+        root.querySelectorAll("[data-ritem" + idx + "]").forEach((btn) => {
+          btn.onclick = () => {
+            captureReadingAnswers(q, r);
+            r.readingAnswers[idx] = Object.assign({}, r.readingAnswers[idx], { chosen: Number(btn.getAttribute("data-ritem" + idx)) });
+            renderPractice("think");
+          };
+        });
+      });
+    }
+
+    const submitBtn = document.getElementById("btn-submit");
+    if (submitBtn) submitBtn.onclick = () => submitCurrent();
+
+    const selfOk = document.getElementById("btn-self-ok");
+    const selfRetry = document.getElementById("btn-self-retry");
+    if (selfOk) selfOk.onclick = () => applySelfEval("ok");
+    if (selfRetry) selfRetry.onclick = () => applySelfEval("retry");
+    root.querySelectorAll("[data-rself-ok]").forEach((btn) => {
+      btn.onclick = () => applyReadingSelfEval(Number(btn.getAttribute("data-rself-ok")), "ok");
+    });
+    root.querySelectorAll("[data-rself-retry]").forEach((btn) => {
+      btn.onclick = () => applyReadingSelfEval(Number(btn.getAttribute("data-rself-retry")), "retry");
+    });
+
+    const nextBtn = document.getElementById("btn-next");
+    if (nextBtn) {
+      nextBtn.onclick = () => {
+        SFX.click();
+        r.idx++;
+        resetAnswerState(r);
+        if (r.idx >= r.qs.length) finishRound();
+        else renderPractice("idle");
+      };
+    }
+  }
+
+  function resetAnswerState(r) {
+    r.answered = false;
+    r.chosen = -1;
+    r.hintOpen = false;
+    r.fillValues = [];
+    r.textValue = "";
+    r.grade = null;
+    r.selfEval = null;
+    r.passageOpen = true;
+    r.readingAnswers = {};
+    r.readingGrade = null;
+  }
+
+  function captureReadingAnswers(q, r) {
+    (q.items || []).forEach((it, idx) => {
+      const cur = r.readingAnswers[idx] || {};
+      if (qType(it) === "fill") {
+        const vals = Array.from(root.querySelectorAll('.subq [data-blank]')).length
+          ? null
+          : null;
+        const box = root.querySelectorAll(".subq")[idx];
+        if (box) cur.fillValues = Array.from(box.querySelectorAll("[data-blank]")).map((el) => el.value);
+      }
+      if (qType(it) === "short") {
+        const ta = root.querySelector('[data-rshort="' + idx + '"]');
+        if (ta) cur.textValue = ta.value;
+      }
+      r.readingAnswers[idx] = cur;
+    });
+  }
+
+  function submitCurrent(choiceIdx) {
+    const r = round;
+    const q = r.qs[r.idx];
+    const type = qType(q);
+    if (r.answered) return;
+
+    if (type === "choice") {
+      r.chosen = choiceIdx;
+      r.grade = gradeChoice(q, choiceIdx);
+    } else if (type === "fill") {
+      r.fillValues = collectFillValues();
+      if (r.fillValues.some((v) => !String(v || "").trim())) {
+        showToast("还有空没有填哦");
+        return;
+      }
+      r.grade = gradeFill(q, r.fillValues);
+    } else if (type === "short") {
+      r.textValue = collectTextValue();
+      if (!String(r.textValue || "").trim()) {
+        showToast("先写下你的想法再提交吧");
+        return;
+      }
+      r.grade = gradeShort(q, r.textValue);
+    } else if (type === "dictation") {
+      r.textValue = collectTextValue();
+      if (!String(r.textValue || "").trim()) {
+        showToast("先默写再提交吧");
+        return;
+      }
+      r.grade = diffDictation(r.textValue, q.answer || "");
+    } else if (type === "reading") {
+      captureReadingAnswers(q, r);
+      const grades = [];
+      let allOk = true;
+      (q.items || []).forEach((it, idx) => {
+        const ans = r.readingAnswers[idx] || {};
+        let g;
+        if (qType(it) === "choice") {
+          if (ans.chosen == null) {
+            g = { ok: false, missing: true };
+          } else g = gradeChoice(it, ans.chosen);
+        } else if (qType(it) === "fill") {
+          g = gradeFill(it, ans.fillValues || []);
+        } else {
+          g = gradeShort(it, ans.textValue || "");
+        }
+        grades.push(g);
+        if (!g.ok) allOk = false;
+      });
+      if ((q.items || []).some((it, idx) => qType(it) === "choice" && (r.readingAnswers[idx] || {}).chosen == null)) {
+        showToast("阅读小题里还有选择题没选");
+        return;
+      }
+      r.readingGrade = grades;
+      r.grade = { ok: allOk };
+    }
+
+    r.answered = true;
+    if (r.grade.ok) applyCorrect(r, q);
+    else applyWrong(r, q);
+    renderPractice(r.grade.ok ? "happy" : "oops");
+  }
+
+  function applySelfEval(kind) {
+    const r = round;
+    const q = r.qs[r.idx];
+    if (!r.answered || r.selfEval) return;
+    r.selfEval = kind;
+    if (kind === "ok" && r.grade && !r.grade.ok) {
+      r.correct++;
+      S.totalCorrect++;
+      S.xp += 6;
+      r.xpEarned += 6;
+      if (r.mode === "mistakes" && S.mistakes[q.id]) {
+        delete S.mistakes[q.id];
+        S.slayedCount = (S.slayedCount || 0) + 1;
+      } else if (S.mistakes[q.id] && S.mistakes[q.id].wrongCount <= 1) {
+        delete S.mistakes[q.id];
+      }
+      SFX.correct(1);
+      saveState();
+    } else {
+      SFX.click();
+    }
+    renderPractice(kind === "ok" ? "happy" : "think");
+  }
+
+  function applyReadingSelfEval(idx, kind) {
+    const r = round;
+    const q = r.qs[r.idx];
+    const ans = r.readingAnswers[idx] || {};
+    if (ans.selfEval) return;
+    ans.selfEval = kind;
+    r.readingAnswers[idx] = ans;
+    if (kind === "ok") {
+      const allOk = (q.items || []).every((it, i) => {
+        const g = r.readingGrade[i];
+        const a = r.readingAnswers[i] || {};
+        return (g && g.ok) || a.selfEval === "ok";
+      });
+      if (allOk && r.grade && !r.grade.ok) {
+        r.grade.ok = true;
+        r.correct++;
+        S.totalCorrect++;
+        if (S.mistakes[q.id]) delete S.mistakes[q.id];
+        saveState();
+      }
+    }
+    renderPractice(kind === "ok" ? "happy" : "think");
+  }
+
+  function finishRound() {
+    const r = round;
+    const total = r.qs.length;
+    const acc = Math.round((r.correct / total) * 100);
+    const earnedStars = acc >= 90 ? 3 : acc >= 70 ? 2 : acc >= 40 ? 1 : 0;
+    r.starsEarned = earnedStars;
+
+    if (earnedStars > 0) {
+      S.stars += earnedStars;
+      SFX.fanfare();
+      burstConfetti(32);
+    } else {
+      SFX.click();
+    }
+
+    if (r.mode === "chapter") {
+      S.cleared[r.chId] = (S.cleared[r.chId] || 0) + 1;
+      if ((S.bestStars[r.chId] || 0) < earnedStars) S.bestStars[r.chId] = earnedStars;
+      if ((S.bestAcc[r.chId] || -1) < acc) S.bestAcc[r.chId] = acc;
+      if (earnedStars === 3) {
+        grantBadge("full_star");
+        if (r.chId === "rev") grantBadge("rev_king");
+      }
+      const all8 = ["u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8"].every((id) => (S.cleared[id] || 0) > 0);
+      if (all8) grantBadge("all_units");
+    }
+    saveState();
+    view = "result";
+    renderResult();
+  }
+
+  function renderResult() {
+    const r = round;
+    const total = r.qs.length;
+    const acc = Math.round((r.correct / total) * 100);
+    const title =
+      r.starsEarned === 3 ? "太厉害啦！满分状元风采！" :
+      r.starsEarned === 2 ? "干得漂亮！再接再厉冲满星！" :
+      r.starsEarned === 1 ? "通关成功！去错题本巩固一下吧！" : "别气馁，先看知识卡再来一次！";
+
+    root.innerHTML =
+      header() +
+      '<main class="result">' +
+        '<section class="result-card">' +
+          '<div style="display:flex;justify-content:center">' + mascotSvg(r.starsEarned >= 2 ? "cheer" : "idle", 92) + "</div>" +
+          '<h2 style="margin:8px 0 4px;color:#1f5c45">' + esc(title) + "</h2>" +
+          '<div style="font-size:13px;color:#6b7280">' + esc(r.title) + "</div>" +
+          '<div class="result-stars">' + starsText(r.starsEarned) + "</div>" +
+          '<div class="result-stats">' +
+            '<div class="stat-box"><div class="stat-val">' + r.correct + "/" + total + '</div><div class="stat-lbl">答对题数</div></div>' +
+            '<div class="stat-box"><div class="stat-val">' + acc + '%</div><div class="stat-lbl">正确率</div></div>' +
+            '<div class="stat-box"><div class="stat-val">+' + r.starsEarned + '⭐</div><div class="stat-lbl">获得星星</div></div>' +
+          "</div>" +
+          '<div class="q-actions">' +
+            (r.mode === "chapter"
+              ? '<button class="btn primary" id="btn-again">🔄 换一组题再练</button>'
+              : '<button class="btn warm" id="btn-again">⚔️ 继续消灭错题</button>') +
+            '<button class="btn soft" data-go="menu">🏠 返回首页</button>' +
+          "</div>" +
+        "</section>" +
+      "</main>";
+
+    bindCommon();
+    document.getElementById("btn-again").onclick = () => {
+      SFX.click();
+      if (r.mode === "chapter") startChapterRound(r.chId, r.typeFilter || "all");
+      else startMistakeReview("all");
+    };
+  }
+
+  function renderMistakes(filterCh = "all") {
+    stopArcadeTimer();
+    view = "mistakes";
+    mistakeFilter = filterCh;
+    const allM = Object.values(S.mistakes).filter((m) => QMAP[m.id]);
+    const list = allM.filter((m) => filterCh === "all" || m.chId === filterCh);
+
+    const chips =
+      '<button class="chip ' + (filterCh === "all" ? "active" : "") + '" data-mf="all">全部 (' + allM.length + ")</button>" +
+      C.map((ch) => {
+        const cnt = allM.filter((m) => m.chId === ch.id).length;
+        if (cnt === 0) return "";
+        return '<button class="chip ' + (filterCh === ch.id ? "active" : "") + '" data-mf="' + ch.id + '">' + esc(ch.num) + " (" + cnt + ")</button>";
+      }).join("");
+
+    const listHtml = list.length === 0
+      ? '<div class="empty-box"><div style="font-size:40px;margin-bottom:6px">🎉</div><strong>当前没有错题怪！</strong><div style="font-size:13px;margin-top:4px">继续保持，去挑战新单元或极速挑战吧！</div></div>'
+      : list.map((m) => {
+          const q = QMAP[m.id];
+          return (
+            '<article class="m-item">' +
+              '<div class="m-item-head">' +
+                "<span>" + typeBadge(qType(q)) + " " + esc(q.chNum) + " · " + esc(q.tag) + " · 错 " + m.wrongCount + " 次</span>" +
+                '<button class="btn soft sm" data-del-m="' + q.id + '">移出</button>' +
+              "</div>" +
+              '<div class="m-q">' + esc(q.q) + "</div>" +
+              '<div class="m-ans">参考答案：' + esc(correctAnswerText(q)) + "</div>" +
+              '<div class="m-exp">解析：' + esc(q.explain || "") + "</div>" +
+            "</article>"
+          );
+        }).join("");
+
+    root.innerHTML =
+      header() +
+      '<main class="mistakes">' +
+        '<div class="subbar">' +
+          '<button class="btn soft sm" data-go="menu">← 首页</button>' +
+          "<h2>👾 错题本（已消灭 " + (S.slayedCount || 0) + " 只）</h2>" +
+          '<span style="width:52px"></span>' +
+        "</div>" +
+        (list.length > 0
+          ? '<div class="m-banner">' +
+              monsterSvg(48) +
+              '<div style="flex:1"><div style="font-weight:800;font-size:15px">发现 ' + list.length + ' 只错题怪！</div><div style="font-size:12.5px;color:#7c4a1d">答对即可当场消灭并自动移出错题本</div></div>' +
+              '<button class="btn warm sm" id="btn-slay">开始消灭错题怪</button>' +
+            "</div>"
+          : "") +
+        '<div class="filter-row">' + chips + "</div>" +
+        listHtml +
+      "</main>";
+
+    bindCommon();
+    const slayBtn = document.getElementById("btn-slay");
+    if (slayBtn) slayBtn.onclick = () => { SFX.click(); startMistakeReview(filterCh); };
+    root.querySelectorAll("[data-mf]").forEach((b) => {
+      b.onclick = () => { SFX.click(); renderMistakes(b.getAttribute("data-mf")); };
+    });
+    root.querySelectorAll("[data-del-m]").forEach((b) => {
+      b.onclick = () => {
+        SFX.click();
+        delete S.mistakes[b.getAttribute("data-del-m")];
+        saveState();
+        showToast("已移出错题本");
+        renderMistakes(filterCh);
+      };
+    });
+  }
+
+  function startArcade() {
+    stopArcadeTimer();
+    view = "arcade";
+    const pool = arcadePool();
+    arcade = {
+      timeLeft: 60,
+      hearts: 3,
+      score: 0,
+      combo: 0,
+      pool: shuffle(pool.length ? pool : ALL_QS.filter((q) => qType(q) === "choice")),
+      poolIdx: 0,
+      q: null,
+      answered: false,
+      chosen: -1,
+      fillValues: [],
+      textValue: "",
+      grade: null,
+      over: false,
+      reason: "",
+      timerId: null
+    };
+    nextArcadeQ();
+    arcade.timerId = setInterval(() => {
+      if (!arcade || arcade.over) return stopArcadeTimer();
+      arcade.timeLeft--;
+      const tEl = document.getElementById("arc-timer");
+      if (tEl) tEl.textContent = "⏱ " + arcade.timeLeft + "s";
+      if (arcade.timeLeft <= 0) finishArcade("时间到！");
+    }, 1000);
+  }
+
+  function nextArcadeQ() {
+    if (!arcade) return;
+    if (arcade.poolIdx >= arcade.pool.length) {
+      arcade.pool = shuffle(arcade.pool);
+      arcade.poolIdx = 0;
+    }
+    arcade.q = prepareQuestion(arcade.pool[arcade.poolIdx++]);
+    arcade.answered = false;
+    arcade.chosen = -1;
+    arcade.fillValues = [];
+    arcade.textValue = "";
+    arcade.grade = null;
+    renderArcade();
+  }
+
+  function finishArcade(reason) {
+    stopArcadeTimer();
+    if (!arcade) return;
+    arcade.over = true;
+    arcade.reason = reason;
+    const bonusStars = Math.floor(arcade.score / 3);
+    if (bonusStars > 0) S.stars += bonusStars;
+    if (arcade.score > S.arcadeBest) S.arcadeBest = arcade.score;
+    if (arcade.score >= 8) grantBadge("arcade8");
+    saveState();
+    SFX.fanfare();
+    if (arcade.score >= 5) burstConfetti(26);
+    renderArcade();
+  }
+
+  function settleArcade(ok) {
+    const a = arcade;
+    const q = a.q;
+    a.answered = true;
+    if (ok) {
+      a.score++;
+      a.combo++;
+      S.totalCorrect++;
+      S.xp += 6;
+      SFX.correct(a.combo);
+      grantBadge("first_ok");
+      if (a.combo >= 3) grantBadge("combo3");
+      if (a.combo >= 5) grantBadge("combo5");
+      saveState();
+      renderArcade();
+      setTimeout(() => { if (arcade && !arcade.over) nextArcadeQ(); }, 520);
+    } else {
+      a.combo = 0;
+      a.hearts--;
+      SFX.wrong();
+      recordMistake(q);
+      saveState();
+      renderArcade();
+      setTimeout(() => {
+        if (!arcade || arcade.over) return;
+        if (arcade.hearts <= 0) finishArcade("爱心耗尽！");
+        else nextArcadeQ();
+      }, 900);
+    }
+  }
+
+  function renderArcade() {
+    const a = arcade;
+    if (!a) return renderMenu();
+    if (a.over) {
+      const bonusStars = Math.floor(a.score / 3);
+      root.innerHTML =
+        header() +
+        '<main class="arcade">' +
+          '<section class="result-card">' +
+            '<div style="display:flex;justify-content:center">' + mascotSvg(a.score >= 5 ? "cheer" : "idle", 90) + "</div>" +
+            '<h2 style="margin:8px 0 4px;color:#1f5c45">⚡ 极速大挑战结束 · ' + esc(a.reason) + "</h2>" +
+            '<div class="result-stats">' +
+              '<div class="stat-box"><div class="stat-val">' + a.score + '</div><div class="stat-lbl">本局答对</div></div>' +
+              '<div class="stat-box"><div class="stat-val">' + S.arcadeBest + '</div><div class="stat-lbl">历史最高</div></div>' +
+              '<div class="stat-box"><div class="stat-val">+' + bonusStars + '⭐</div><div class="stat-lbl">奖励星星</div></div>' +
+            "</div>" +
+            '<div class="q-actions">' +
+              '<button class="btn primary" id="btn-arc-again">⚡ 再战一局</button>' +
+              '<button class="btn soft" data-go="menu">🏠 返回首页</button>' +
+            "</div>" +
+          "</section>" +
+        "</main>";
+      bindCommon();
+      document.getElementById("btn-arc-again").onclick = () => { SFX.click(); startArcade(); };
+      return;
+    }
+
+    const q = a.q;
+    const type = qType(q);
+    const heartsStr = "❤️".repeat(a.hearts) + "🤍".repeat(Math.max(0, 3 - a.hearts));
+    let body = "";
+    if (type === "choice") body = renderChoiceOpts(q, a.chosen, a.answered, "aopt");
+    else if (type === "fill") body = renderFillInputs(q, a.fillValues, a.answered, a.grade && a.grade.details);
+    else {
+      body =
+        (q.prompt ? '<div class="dict-prompt">提示：' + esc(q.prompt) + "</div>" : "") +
+        '<input class="fill-input" id="arcade-text" value="' + esc(a.textValue || "") + '" ' + (a.answered ? "readonly" : "") +
+        ' placeholder="快速作答" autocomplete="off">';
+      if (a.answered && a.grade && a.grade.ops) body += renderDictationDiff(a.grade);
+    }
+
+    root.innerHTML =
+      header() +
+      '<main class="arcade">' +
+        '<div class="subbar">' +
+          '<button class="btn soft sm" data-go="menu">← 退出</button>' +
+          "<h2>⚡ 极速大挑战</h2>" +
+          '<span style="font-size:12px;color:#6b7280">快题模式</span>' +
+        "</div>" +
+        '<div class="arcade-hud">' +
+          '<span class="hud-timer" id="arc-timer">⏱ ' + a.timeLeft + "s</span>" +
+          '<span class="hud-hearts">' + heartsStr + "</span>" +
+          '<span class="hud-score">答对 ' + a.score + "</span>" +
+        "</div>" +
+        '<section class="qbox">' +
+          '<div class="q-meta"><div class="q-meta-left">' + typeBadge(type) + '<span class="q-tag">' + esc(q.tag) + '</span></div><span style="font-size:12px;color:#6b7280">' + (a.combo >= 2 ? "🔥 " + a.combo + "连击" : "选择 / 快填 / 短默") + "</span></div>" +
+          '<p class="q-stem">' + esc(q.q) + "</p>" +
+          body +
+          (type !== "choice" && !a.answered ? '<div class="q-actions"><button class="btn primary" id="btn-arc-submit">提交</button></div>' : "") +
+        "</section>" +
+      "</main>";
+
+    bindCommon();
+    if (type === "choice") {
+      root.querySelectorAll("[data-aopt]").forEach((btn) => {
+        btn.onclick = () => {
+          if (a.answered || a.over) return;
+          a.chosen = Number(btn.getAttribute("data-aopt"));
+          settleArcade(a.chosen === q.ans);
+        };
+      });
+    }
+    const sub = document.getElementById("btn-arc-submit");
+    if (sub) {
+      sub.onclick = () => {
+        if (a.answered || a.over) return;
+        if (type === "fill") {
+          a.fillValues = collectFillValues();
+          a.grade = gradeFill(q, a.fillValues);
+          settleArcade(a.grade.ok);
+        } else {
+          const el = document.getElementById("arcade-text");
+          a.textValue = el ? el.value : "";
+          a.grade = diffDictation(a.textValue, q.answer || "");
+          settleArcade(a.grade.ok);
+        }
+      };
+    }
+  }
+
+  function renderShop() {
+    stopArcadeTimer();
+    view = "shop";
+
+    const accHtml = ACCESSORIES.map((item) => {
+      const owned = S.ownedAcc.includes(item.id);
+      const equipped = S.equippedAcc.includes(item.id);
+      return (
+        '<div class="shop-card ' + (equipped ? "equipped" : "") + '">' +
+          '<div class="shop-ico">' + item.ico + "</div>" +
+          '<div class="shop-name">' + esc(item.name) + "</div>" +
+          '<div class="shop-desc">' + esc(item.desc) + "</div>" +
+          (owned
+            ? '<button class="btn ' + (equipped ? "soft" : "primary") + ' sm" data-eq="' + item.id + '">' + (equipped ? "卸下装扮" : "立即穿戴") + "</button>"
+            : '<button class="btn gold sm" data-buy="' + item.id + '">⭐ ' + item.cost + " 兑换</button>") +
+        "</div>"
+      );
+    }).join("");
+
+    const badgeHtml = BADGES.map((b) => {
+      const unlocked = S.badges.includes(b.id);
+      return (
+        '<div class="b-card ' + (unlocked ? "" : "locked") + '">' +
+          '<div class="b-ico">' + b.ico + "</div>" +
+          '<div><div class="b-name">' + esc(b.name) + '</div><div class="b-desc">' + esc(b.desc) + "</div></div>" +
+        "</div>"
+      );
+    }).join("");
+
+    root.innerHTML =
+      header() +
+      '<main class="shop">' +
+        '<div class="subbar">' +
+          '<button class="btn soft sm" data-go="menu">← 首页</button>' +
+          "<h2>🎀 墨宝装扮 & 勋章馆</h2>" +
+          '<span class="pill stars">⭐ ' + S.stars + "</span>" +
+        "</div>" +
+        '<section class="hero" style="margin-bottom:14px">' +
+          '<div class="mascot-wrap">' + mascotSvg("happy", 84) + "</div>" +
+          '<div class="hero-info"><div class="hero-title">小熊猫墨宝试衣间</div><div class="speech">闯关攒星星，给我换上书生帽、智慧眼镜和状元金冠吧！</div></div>' +
+        "</section>" +
+        '<div class="sec-head"><h2>🛍️ 星星装扮商店</h2><span>共 6 款</span></div>' +
+        '<div class="shop-grid">' + accHtml + "</div>" +
+        '<div class="sec-head"><h2>🏅 语文成就勋章</h2><span>已解锁 ' + S.badges.length + "/" + BADGES.length + "</span></div>" +
+        '<div class="badge-grid">' + badgeHtml + "</div>" +
+      "</main>";
+
+    bindCommon();
+    root.querySelectorAll("[data-buy]").forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.getAttribute("data-buy");
+        const item = ACCESSORIES.find((x) => x.id === id);
+        if (!item) return;
+        if (S.stars < item.cost) {
+          SFX.wrong();
+          showToast("星星还不够哦，快去闯关赚星星！");
+          return;
+        }
+        S.stars -= item.cost;
+        S.ownedAcc.push(id);
+        S.equippedAcc.push(id);
+        saveState();
+        SFX.coin();
+        burstConfetti(18);
+        showToast("🎉 成功兑换并穿戴：" + item.name);
+        renderShop();
+      };
+    });
+    root.querySelectorAll("[data-eq]").forEach((btn) => {
+      btn.onclick = () => {
+        SFX.click();
+        const id = btn.getAttribute("data-eq");
+        if (S.equippedAcc.includes(id)) {
+          S.equippedAcc = S.equippedAcc.filter((x) => x !== id);
+        } else {
+          S.equippedAcc.push(id);
+        }
+        saveState();
+        renderShop();
+      };
+    });
+  }
+
+  function handleBack() {
+    if (view === "menu") return "menu";
+    stopArcadeTimer();
+    renderMenu();
+    return "went";
+  }
+  window.__chineseBack = handleBack;
+  window.__mathBack = handleBack;
+
+  renderMenu();
+})();
