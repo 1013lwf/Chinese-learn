@@ -540,9 +540,13 @@
     const lv = getLevel(S.xp);
     return (
       '<header class="top">' +
-        '<div class="brand" data-go="menu"><span class="brand-seal">语</span>语文乐园</div>' +
+        '<div class="brand" data-go="menu"><span class="brand-seal">语</span><span class="brand-text">语文乐园</span></div>' +
+        '<nav class="grade-switch" aria-label="年级切换">' +
+          '<a class="gs-link on" href="./" title="三年级上册"><span class="gs-full">三年级上册</span><span class="gs-short">三上</span></a>' +
+          '<a class="gs-link" href="./grade5/" title="五年级上册"><span class="gs-full">五年级上册</span><span class="gs-short">五上</span></a>' +
+        "</nav>" +
         '<div class="top-stats">' +
-          '<span class="pill lv">Lv.' + lv.cur.lv + " " + lv.cur.name + "</span>" +
+          '<span class="pill lv">Lv.' + lv.cur.lv + ' <span class="lv-name">' + lv.cur.name + "</span></span>" +
           '<span class="pill stars">⭐ ' + S.stars + "</span>" +
           '<button class="icon-btn" id="btn-mute" title="开关音效" aria-label="开关音效">' + (S.muted ? "🔇" : "🔊") + "</button>" +
         "</div>" +

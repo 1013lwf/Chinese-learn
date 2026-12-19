@@ -1,4 +1,4 @@
-const CACHE_NAME = "chinese-learn-v2";
+const CACHE_NAME = "chinese-learn-v3";
 const ASSETS = [
   "./",
   "./index.html",
@@ -29,6 +29,8 @@ self.addEventListener("activate", (e) => {
 
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
+  const url = new URL(e.request.url);
+  if (url.pathname.includes("/grade5/")) return;
   e.respondWith(
     caches.match(e.request).then((cached) => cached || fetch(e.request).then((resp) => {
       const clone = resp.clone();
