@@ -1,0 +1,25 @@
+{
+  "name": "语文乐园 · 三年级上册",
+  "short_name": "语文乐园",
+  "description": "三年级上册语文边玩边学闯关APP（8大单元 + 全书总复习，100%离线）",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fdf8f0",
+  "theme_color": "#1f6f54",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
