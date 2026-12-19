@@ -1,4 +1,4 @@
-const CACHE_NAME = "chinese-learn-g5-v1";
+const CACHE_NAME = "chinese-learn-g5-v2";
 const ASSETS = [
   "./",
   "./index.html",

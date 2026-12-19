@@ -353,6 +353,54 @@
     return normalizeAnswer(str, true);
   }
 
+  function hanCount(str) {
+    return (String(str || "").match(/[\u4e00-\u9fff]/g) || []).length;
+  }
+
+  function dictationSentenceCount(str) {
+    const parts = String(str || "").split(/[。！？]/).map((s) => s.trim()).filter(Boolean);
+    return Math.max(parts.length, 1);
+  }
+
+  function dictationFullText(q) {
+    if (q && q.full) return q.full;
+    return String((q && q.lead) || "") + String((q && q.answer) || "");
+  }
+
+  function renderDictationGuide(q) {
+    const lead = (q && q.lead) || "";
+    const needHan = hanCount((q && q.answer) || "");
+    const needSent = dictationSentenceCount((q && q.answer) || "");
+    const source = q && q.prompt
+      ? '<div class="dict-source"><span class="dict-kicker">出处 / 要求</span><div class="dict-source-text">' + esc(q.prompt) + "</div></div>"
+      : "";
+    if (!lead) {
+      return source + (q && q.prompt ? "" : "");
+    }
+    return source +
+      '<div class="dict-lead-box">' +
+        '<div class="dict-kicker">引子 · 已给出的小半句</div>' +
+        '<div class="dict-lead-text">' + esc(lead) + '<span class="dict-blank" aria-hidden="true">________</span></div>' +
+        '<div class="dict-need">请接着默写后面的大部分内容 · 约 ' + needHan + " 字" +
+          (needSent > 1 ? " · " + needSent + " 句" : "") +
+          "。如果把前面的引子一起写上，也会按正确来判。</div>" +
+      "</div>";
+  }
+
+  function gradeDictationAnswer(user, q) {
+    const lead = (q && q.lead) || "";
+    const answer = (q && q.answer) || "";
+    const full = dictationFullText(q);
+    const u = stripForDictation(user);
+    const a = stripForDictation(answer);
+    const f = stripForDictation(full);
+    const l = stripForDictation(lead);
+    if (u && a && u === a) return diffDictation(user, answer);
+    if (u && f && u === f) return diffDictation(user, full);
+    if (l && u.indexOf(l) === 0) return diffDictation(user, full);
+    return diffDictation(user, answer);
+  }
+
   function diffDictation(user, standard) {
     const u = stripForDictation(user);
     const s = stripForDictation(standard);
@@ -503,7 +551,7 @@
     if (t === "choice") return (q.opts && q.opts[q.ans]) || "";
     if (t === "fill") return (q.blanks || []).map((b) => (b.answers && b.answers[0]) || "").join(" / ");
     if (t === "short") return q.sample || "见参考范例";
-    if (t === "dictation") return q.answer || "";
+    if (t === "dictation") return dictationFullText(q) || q.answer || "";
     if (t === "reading") {
       return (q.items || []).map((it, i) => (i + 1) + ". " + correctAnswerText(it)).join("；");
     }
@@ -979,12 +1027,13 @@
       if (r.answered) bodyHtml += renderShortFeedback(q, r.grade, r.selfEval);
     } else if (type === "dictation") {
       bodyHtml =
-        (q.prompt ? '<div class="dict-prompt">提示：' + esc(q.prompt) + "</div>" : "") +
+        renderDictationGuide(q) +
         '<textarea class="short-input dict-input" id="answer-text" rows="4" ' + (r.answered ? "readonly" : "") +
-          ' placeholder="请在这里默写，标点全半角都可以">' + esc(r.textValue || "") + "</textarea>";
+          ' placeholder="从引子后面接着默写，标点全半角都可以">' + esc(r.textValue || "") + "</textarea>";
       if (r.answered && r.grade) {
         bodyHtml += renderDictationDiff(r.grade);
-        bodyHtml += '<div class="sample-box"><strong>标准原文：</strong>' + esc(q.answer || "") + "</div>";
+        bodyHtml += '<div class="sample-box"><strong>需要默写的内容：</strong>' + esc(q.answer || "") + "</div>";
+        bodyHtml += '<div class="sample-box"><strong>完整原文：</strong>' + esc(dictationFullText(q)) + "</div>";
         if (q.easyWrong && q.easyWrong.length) {
           bodyHtml += '<div class="points-box"><strong>易错提醒：</strong><ul>' + q.easyWrong.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul></div>";
         }
@@ -1191,7 +1240,7 @@
         showToast("先默写再提交吧");
         return;
       }
-      r.grade = diffDictation(r.textValue, q.answer || "");
+      r.grade = gradeDictationAnswer(r.textValue, q);
     } else if (type === "reading") {
       captureReadingAnswers(q, r);
       const grades = [];
@@ -1538,9 +1587,9 @@
     else if (type === "fill") body = renderFillInputs(q, a.fillValues, a.answered, a.grade && a.grade.details);
     else {
       body =
-        (q.prompt ? '<div class="dict-prompt">提示：' + esc(q.prompt) + "</div>" : "") +
+        renderDictationGuide(q) +
         '<input class="fill-input" id="arcade-text" value="' + esc(a.textValue || "") + '" ' + (a.answered ? "readonly" : "") +
-        ' placeholder="快速作答" autocomplete="off">';
+        ' placeholder="从引子后面接着写" autocomplete="off">';
       if (a.answered && a.grade && a.grade.ops) body += renderDictationDiff(a.grade);
     }
 
@@ -1586,7 +1635,7 @@
         } else {
           const el = document.getElementById("arcade-text");
           a.textValue = el ? el.value : "";
-          a.grade = diffDictation(a.textValue, q.answer || "");
+          a.grade = gradeDictationAnswer(a.textValue, q);
           settleArcade(a.grade.ok);
         }
       };
