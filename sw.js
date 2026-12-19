@@ -1,9 +1,11 @@
-const CACHE_NAME = "chinese-learn-v1";
+const CACHE_NAME = "chinese-learn-v2";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./chapters.js",
+  "./questions-extra.js",
+  "./questions-exam.js",
   "./app.js",
   "./manifest.json",
   "./icon-192.png",
