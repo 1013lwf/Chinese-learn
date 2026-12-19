@@ -53,6 +53,14 @@ chapters.forEach((ch) => {
       need(Array.isArray(q.points) && q.points.length >= 1, q.id + " 简答题缺少得分要点");
     } else if (type === "dictation") {
       need(q.answer, q.id + " 默写题缺少标准原文");
+      need(q.lead, q.id + " 默写题缺少提示引子");
+      need(q.full, q.id + " 默写题缺少完整原文");
+      const han = (s) => (String(s || "").match(/[\u4e00-\u9fff]/g) || []).join("");
+      need(han(q.lead).length < han(q.answer).length, q.id + " 默写题应提示小半句、默写大部分");
+      need(String(q.lead || "") + String(q.answer || "") === String(q.full || ""), q.id + " 引子与默写主体拼接后应等于完整原文");
+      need(han(q.q).indexOf(han(q.full)) === -1, q.id + " 题干泄露了完整原文");
+      need(han(q.prompt).indexOf(han(q.full)) === -1, q.id + " 提示泄露了完整原文");
+      need(han(q.hint).indexOf(han(q.full)) === -1, q.id + " 小锦囊泄露了完整原文");
     } else if (type === "reading") {
       need(q.passage && (q.passage.text || (q.passage.paras && q.passage.paras.length)), q.id + " 阅读理解缺少短文");
       need(Array.isArray(q.items) && q.items.length >= 2 && q.items.length <= 4, q.id + " 阅读小题数量应在 2-4 道");
