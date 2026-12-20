@@ -20,6 +20,7 @@ run("questions-extra.js");
 run("questions-exam.js");
 run("readings-analog.js");
 run("questions-deepen.js");
+run("questions-skills.js");
 
 const chapters = context.window.CHAPTERS || [];
 const errors = [];
@@ -97,13 +98,13 @@ chapters.forEach((ch) => {
   if (ch.id === "rev") {
     need(ch.questions.length >= 80, "期末综合大闯关题量不足 80，实际 " + ch.questions.length);
   } else {
-    need(ch.questions.length >= 45 && ch.questions.length <= 55, ch.id + " 单元题量应在 45-55，实际 " + ch.questions.length);
+    need(ch.questions.length >= 53 && ch.questions.length <= 70, ch.id + " 单元题量应在 53-70，实际 " + ch.questions.length);
   }
   total += ch.questions.length;
   stats.push({ id: ch.id, title: ch.title, total: ch.questions.length, counts });
 });
 
-need(total >= 420 && total <= 500, "全书总题量应在 420-500，实际 " + total);
+need(total >= 500 && total <= 650, "全书总题量应在 500-650，实际 " + total);
 
 if (errors.length) {
   console.error("校验失败：");

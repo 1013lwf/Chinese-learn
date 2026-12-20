@@ -1,5 +1,5 @@
-const CACHE_NAME = "chinese-learn-g5-v5";
-const ASSET_VERSION = "20261219-7";
+const CACHE_NAME = "chinese-learn-g5-v6";
+const ASSET_VERSION = "20261219-8";
 const ASSETS = [
   "./",
   "./index.html",
@@ -9,6 +9,7 @@ const ASSETS = [
   "./questions-exam.js?v=" + ASSET_VERSION,
   "./readings-analog.js?v=" + ASSET_VERSION,
   "./questions-deepen.js?v=" + ASSET_VERSION,
+  "./questions-skills.js?v=" + ASSET_VERSION,
   "./app.js?v=" + ASSET_VERSION,
   "./manifest.json",
   "./icon-192.png",

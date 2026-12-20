@@ -110,7 +110,7 @@ const repo = path.join(__dirname, "..");
 const g3 = checkGrade(
   "三年级",
   repo,
-  ["chapters.js", "questions-extra.js", "questions-exam.js", "readings-analog.js", "questions-deepen.js"],
+  ["chapters.js", "questions-extra.js", "questions-exam.js", "readings-analog.js", "questions-deepen.js", "questions-skills.js"],
   TEXTBOOK.g3,
   DISTINCT.g3,
   180,
@@ -119,7 +119,7 @@ const g3 = checkGrade(
 const g5 = checkGrade(
   "五年级",
   path.join(repo, "grade5"),
-  ["chapters.js", "questions-extra.js", "questions-exam.js", "readings-analog.js", "questions-deepen.js"],
+  ["chapters.js", "questions-extra.js", "questions-exam.js", "readings-analog.js", "questions-deepen.js", "questions-skills.js"],
   TEXTBOOK.g5,
   DISTINCT.g5,
   280,
