@@ -18,6 +18,8 @@ function run(file) {
 run("chapters.js");
 run("questions-extra.js");
 run("questions-exam.js");
+run("readings-analog.js");
+run("questions-deepen.js");
 
 const chapters = context.window.CHAPTERS || [];
 const errors = [];
@@ -65,6 +67,8 @@ chapters.forEach((ch) => {
       need(han(q.hint).indexOf(han(q.full)) === -1, q.id + " 小锦囊泄露了完整原文");
     } else if (type === "reading") {
       need(q.passage && (q.passage.text || (q.passage.paras && q.passage.paras.length)), q.id + " 阅读理解缺少短文");
+      const analogMark = String((q.passage && (q.passage.title || "")) + " " + (q.passage && (q.passage.source || "")));
+      need(/课外类文/.test(analogMark), q.id + " 阅读材料须标注课外类文");
       need(Array.isArray(q.items) && q.items.length >= 2 && q.items.length <= 4, q.id + " 阅读小题数量应在 2-4 道");
       (q.items || []).forEach((it, idx) => {
         const st = it.type || "choice";
