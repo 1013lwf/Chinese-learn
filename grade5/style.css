@@ -905,6 +905,18 @@ main {
   margin-bottom: 12px;
 }
 .read-card.material { background: linear-gradient(180deg, #f4f8ff, #fff); border-color: #c5d7f5; }
+.read-card.analog { background: linear-gradient(180deg, #eef3ff, #fff); border-color: #b7c7ee; }
+.read-badge {
+  display: inline-block;
+  margin: 0 0 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
 .read-head {
   display: flex;
   justify-content: space-between;

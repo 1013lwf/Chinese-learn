@@ -995,9 +995,11 @@
     }).join("");
 
     return (
-      '<div class="read-card ' + (q.passage && q.passage.kind === "material" ? "material" : "") + '">' +
+      '<div class="read-card ' + (q.passage && q.passage.kind === "material" ? "material" : "") + (q.passage && /课外类文/.test((q.passage.source || "") + (q.passage.title || "")) ? " analog" : "") + '">' +
         '<div class="read-head">' +
-          "<div><strong>" + esc((q.passage && q.passage.title) || "阅读短文") + "</strong>" +
+          "<div>" +
+            (q.passage && /课外类文/.test((q.passage.source || "") + (q.passage.title || "")) ? '<span class="read-badge">课外类文阅读</span>' : "") +
+            "<strong>" + esc((q.passage && q.passage.title) || "阅读短文") + "</strong>" +
             '<div class="read-source">' + esc((q.passage && q.passage.source) || "") + "</div></div>" +
           '<button class="btn soft sm" id="btn-toggle-passage">' + (open ? "收起短文" : "展开短文") + "</button>" +
         "</div>" +
