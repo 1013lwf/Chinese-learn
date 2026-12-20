@@ -472,6 +472,20 @@
     return (ch.questions || []).filter((q) => qType(q) === type);
   }
 
+  const TOPICS = {
+    words: { name: "字词", ico: "🔤", match: (tag) => /字词|多音字|形近字|词义语境|同音|看拼音|语境/.test(tag) },
+    usage: { name: "词句段运用", ico: "🧩", match: (tag) => tag === "词句段运用" },
+    transform: { name: "句型转换", ico: "🔁", match: (tag) => tag === "句型转换" },
+    sick: { name: "病句修改", ico: "🛠️", match: (tag) => /病句/.test(tag) },
+    oral: { name: "口语交际", ico: "🗣️", match: (tag) => /口语/.test(tag) }
+  };
+
+  function questionsOfTopic(topicId) {
+    const topic = TOPICS[topicId];
+    if (!topic) return [];
+    return ALL_QS.filter((q) => topic.match(q.tag || "") && qType(q) !== "reading" && qType(q) !== "dictation");
+  }
+
   function typeCounts(ch) {
     const counts = { choice: 0, fill: 0, reading: 0, short: 0, dictation: 0 };
     (ch.questions || []).forEach((q) => { counts[qType(q)] = (counts[qType(q)] || 0) + 1; });
@@ -707,6 +721,14 @@
             '<span class="mode-sub">已获 ' + S.badges.length + "/" + BADGES.length + " 枚</span>" +
           "</button>" +
         "</section>" +
+        '<section class="topic-practice">' +
+          '<div class="sec-head"><h2>🎯 专项练习</h2><span>按专题刷题</span></div>' +
+          '<div class="topic-row">' +
+            Object.keys(TOPICS).map((id) => (
+              '<button class="chip topic-chip" data-topic="' + id + '">' + TOPICS[id].ico + " " + TOPICS[id].name + "</button>"
+            )).join("") +
+          "</div>" +
+        "</section>" +
         '<div class="sec-head"><h2>📚 课本闯关地图（共 9 章）</h2><span>全书题库 ' + ALL_QS.length + " 题 · 五种题型</span></div>" +
         '<section class="grid">' + cardsHtml + "</section>" +
       "</main>";
@@ -722,6 +744,12 @@
       b.onclick = () => {
         SFX.click();
         startChapterRound(b.getAttribute("data-play-type"), b.getAttribute("data-type"));
+      };
+    });
+    root.querySelectorAll("[data-topic]").forEach((b) => {
+      b.onclick = () => {
+        SFX.click();
+        startTopicRound(b.getAttribute("data-topic"));
       };
     });
   }
@@ -782,6 +810,33 @@
       history: [],
       reviewIdx: null
     }, partial);
+  }
+
+  function startTopicRound(topicId) {
+    stopArcadeTimer();
+    const topic = TOPICS[topicId];
+    const pool = questionsOfTopic(topicId);
+    if (!topic || !pool.length) {
+      showToast("这一专题暂时没有题目");
+      return renderMenu();
+    }
+    const key = "topic-" + topicId;
+    const prev = new Set(S.lastRoundIds[key] || []);
+    const picked = pickAvoiding(pool, Math.min(8, pool.length), prev);
+    S.lastRoundIds[key] = picked.map((q) => q.id);
+    saveState();
+    curChId = picked[0] ? picked[0].chId : "rev";
+    pendingTypeFilter = "all";
+    round = blankRound({
+      chId: curChId,
+      mode: "topic",
+      topicId: topicId,
+      typeFilter: "all",
+      title: "专项练习 · " + topic.name,
+      qs: picked.map((q) => prepareQuestion(q))
+    });
+    view = "practice";
+    renderPractice("idle");
   }
 
   function startChapterRound(chId, typeFilter) {
@@ -1279,7 +1334,7 @@
         '<div class="subbar">' +
           '<button class="btn soft sm" data-go="menu">← 首页</button>' +
           "<h2>" + esc(r.title) + "</h2>" +
-          (r.mode === "chapter"
+          (r.mode === "chapter" || r.mode === "topic"
             ? '<button class="btn outline sm" id="btn-reroll">🔄 换一组题</button>'
             : '<button class="btn soft sm" data-go="mistakes">错题本</button>') +
         "</div>" +
@@ -1313,7 +1368,12 @@
     bindCommon();
     const reroll = document.getElementById("btn-reroll");
     if (reroll) {
-      reroll.onclick = () => { SFX.click(); startChapterRound(r.chId, r.typeFilter || "all"); showToast("已为你换一组新题！"); };
+      reroll.onclick = () => {
+        SFX.click();
+        if (r.mode === "topic") startTopicRound(r.topicId);
+        else startChapterRound(r.chId, r.typeFilter || "all");
+        showToast("已为你换一组新题！");
+      };
     }
     const prevBtn = document.getElementById("btn-prev");
     if (prevBtn) prevBtn.onclick = () => goReviewPrev();
@@ -1624,7 +1684,7 @@
             '<div class="stat-box"><div class="stat-val">+' + r.starsEarned + '⭐</div><div class="stat-lbl">获得星星</div></div>' +
           "</div>" +
           '<div class="q-actions">' +
-            (r.mode === "chapter"
+            (r.mode === "chapter" || r.mode === "topic"
               ? '<button class="btn primary" id="btn-again">🔄 换一组题再练</button>'
               : '<button class="btn warm" id="btn-again">⚔️ 继续消灭错题</button>') +
             '<button class="btn soft" data-go="menu">🏠 返回首页</button>' +
@@ -1635,7 +1695,8 @@
     bindCommon();
     document.getElementById("btn-again").onclick = () => {
       SFX.click();
-      if (r.mode === "chapter") startChapterRound(r.chId, r.typeFilter || "all");
+      if (r.mode === "topic") startTopicRound(r.topicId);
+      else if (r.mode === "chapter") startChapterRound(r.chId, r.typeFilter || "all");
       else startMistakeReview("all");
     };
   }

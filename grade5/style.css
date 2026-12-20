@@ -778,6 +778,13 @@ main {
   gap: 6px;
   padding-left: 4px;
 }
+.topic-practice { margin: 0 0 14px; }
+.topic-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.topic-chip { font-size: 13px; padding: 6px 11px; }
 .type-chip { font-size: 12px; padding: 4px 9px; }
 .q-meta-left {
   display: flex;

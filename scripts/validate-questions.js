@@ -20,6 +20,7 @@ run("questions-extra.js");
 run("questions-exam.js");
 run("readings-analog.js");
 run("questions-deepen.js");
+run("questions-skills.js");
 
 const chapters = context.window.CHAPTERS || [];
 const errors = [];
