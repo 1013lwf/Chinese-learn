@@ -574,6 +574,7 @@
   let curChId = null;
   let round = null;
   let arcade = null;
+  let lastPracticeKey = "";
   let mistakeFilter = "all";
   let pendingTypeFilter = "all";
 
@@ -777,6 +778,7 @@
       passageOpen: true,
       readingAnswers: {},
       readingGrade: null,
+      readingTriedSubmit: false,
       history: [],
       reviewIdx: null
     }, partial);
@@ -909,12 +911,15 @@
       '<div class="opts">' +
         (q.opts || []).map((opt, i) => {
           let cls = "opt";
+          const selected = !answered && chosen != null && Number(chosen) === i;
           if (answered) {
             if (i === q.ans) cls += " correct";
             else if (i === chosen) cls += " wrong";
+          } else if (selected) {
+            cls += " selected";
           }
           return (
-            '<button class="' + cls + '" data-' + prefix + '="' + i + '" ' + (answered ? "disabled" : "") + ">" +
+            '<button type="button" class="' + cls + '" data-' + prefix + '="' + i + '" aria-pressed="' + (selected ? "true" : "false") + '" ' + (answered ? "disabled" : "") + ">" +
               '<span class="opt-letter">' + letters[i] + "</span>" +
               "<span>" + esc(opt) + "</span>" +
             "</button>"
@@ -922,6 +927,77 @@
         }).join("") +
       "</div>"
     );
+  }
+
+  function readingItemComplete(it, ans) {
+    const t = qType(it);
+    const cur = ans || {};
+    if (t === "choice") return cur.chosen != null && cur.chosen !== "";
+    if (t === "fill") {
+      const blanks = it.blanks || [];
+      const vals = cur.fillValues || [];
+      return blanks.length > 0 && blanks.every((_, i) => String(vals[i] || "").trim());
+    }
+    return String(cur.textValue || "").trim().length > 0;
+  }
+
+  function readingProgress(q, r) {
+    const items = q.items || [];
+    const missing = [];
+    items.forEach((it, idx) => {
+      if (!readingItemComplete(it, (r.readingAnswers || {})[idx])) missing.push(idx);
+    });
+    return { total: items.length, done: items.length - missing.length, missing: missing };
+  }
+
+  function readingProgressText(prog) {
+    if (prog.total && prog.done >= prog.total) return prog.total + " / " + prog.total + " 小题已完成，可以提交";
+    return "已完成 " + prog.done + " / " + prog.total + " 小题，请先完成全部小题";
+  }
+
+  function readingMissingText(prog) {
+    if (!prog.missing.length) return "";
+    return "还缺：第" + prog.missing.map((i) => i + 1).join("、") + "小题";
+  }
+
+  function renderReadingSubmitBar(q, r) {
+    const prog = readingProgress(q, r);
+    const ready = prog.missing.length === 0;
+    return (
+      '<div class="reading-submit-bar" id="reading-submit-bar">' +
+        '<div class="reading-progress" id="reading-progress">' + readingProgressText(prog) + "</div>" +
+        '<div class="reading-missing" id="reading-missing"' + (prog.missing.length ? "" : " hidden") + ">" + readingMissingText(prog) + "</div>" +
+        '<button type="button" class="btn ' + (ready ? "primary ready" : "soft") + '" id="btn-submit">提交答案</button>' +
+      "</div>"
+    );
+  }
+
+  function updateReadingSubmitBar(q, r) {
+    const prog = readingProgress(q, r);
+    const ready = prog.missing.length === 0;
+    const progress = document.getElementById("reading-progress");
+    const missing = document.getElementById("reading-missing");
+    const btn = document.getElementById("btn-submit");
+    if (progress) progress.textContent = readingProgressText(prog);
+    if (missing) {
+      missing.hidden = !prog.missing.length;
+      missing.textContent = readingMissingText(prog);
+    }
+    if (btn) {
+      btn.classList.toggle("primary", ready);
+      btn.classList.toggle("ready", ready);
+      btn.classList.toggle("soft", !ready);
+    }
+    root.querySelectorAll(".subq").forEach((el, idx) => {
+      el.classList.toggle("missing", !!r.readingTriedSubmit && prog.missing.indexOf(idx) !== -1);
+    });
+  }
+
+  function focusFirstMissingReading(q, r) {
+    const prog = readingProgress(q, r);
+    if (!prog.missing.length) return;
+    const box = root.querySelectorAll(".subq")[prog.missing[0]];
+    if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   function renderDictationDiff(grade) {
@@ -983,8 +1059,9 @@
           ' placeholder="写下你的想法">' + esc(ans.textValue || "") + "</textarea>";
         if (answered && g) body += renderShortFeedback(it, g, ans.selfEval, idx, r.reviewing);
       }
+      const incomplete = !answered && r.readingTriedSubmit && !readingItemComplete(it, ans);
       return (
-        '<article class="subq">' +
+        '<article class="subq' + (incomplete ? " missing" : "") + '" id="subq-' + idx + '">' +
           '<div class="subq-head"><span class="subq-no">第' + (idx + 1) + "小题</span>" + typeBadge(qType(it)) +
             '<span class="q-tag">' + esc(it.tag || "") + "</span></div>" +
           '<p class="q-stem sub">' + esc(it.q) + "</p>" +
@@ -1007,7 +1084,8 @@
           ? '<div class="read-body">' + paras.map((p, i) => '<p><span class="para-no">' + (i + 1) + "</span>" + esc(p) + "</p>").join("") + "</div>"
           : '<div class="read-fold">短文已收起，点“展开短文”可以继续阅读。</div>') +
       "</div>" +
-      itemsHtml
+      itemsHtml +
+      (!answered && !r.reviewing ? renderReadingSubmitBar(q, r) : "")
     );
   }
 
@@ -1124,6 +1202,9 @@
     const pct = Math.round(((r.idx + (r.answered ? 1 : 0)) / total) * 100);
     const type = qType(q);
     const answered = !!view.answered;
+    const practiceKey = r.idx + ":" + (r.reviewIdx == null ? "cur" : r.reviewIdx) + ":" + q.id;
+    const keepScroll = lastPracticeKey === practiceKey ? window.scrollY : 0;
+    lastPracticeKey = practiceKey;
 
     let bodyHtml = "";
     if (type === "choice") {
@@ -1168,7 +1249,7 @@
         "</div>";
     }
 
-    const needSubmit = type !== "choice";
+    const needSubmit = type !== "choice" && type !== "reading";
     const shortNeedSelf = type === "short" && answered && view.grade && !view.grade.ok && !view.selfEval;
     const readingNeedSelf = type === "reading" && answered && (q.items || []).some((it, idx) => {
       const g = view.readingGrade && view.readingGrade[idx];
@@ -1228,6 +1309,7 @@
         "</section>" +
       "</main>";
 
+    window.scrollTo(0, keepScroll);
     bindCommon();
     const reroll = document.getElementById("btn-reroll");
     if (reroll) {
@@ -1293,9 +1375,24 @@
         root.querySelectorAll("[data-ritem" + idx + "]").forEach((btn) => {
           btn.onclick = () => {
             captureReadingAnswers(q, r);
-            r.readingAnswers[idx] = Object.assign({}, r.readingAnswers[idx], { chosen: Number(btn.getAttribute("data-ritem" + idx)) });
-            renderPractice("think");
+            const chosen = Number(btn.getAttribute("data-ritem" + idx));
+            r.readingAnswers[idx] = Object.assign({}, r.readingAnswers[idx], { chosen: chosen });
+            const group = btn.parentNode;
+            if (group) {
+              group.querySelectorAll(".opt").forEach((optBtn) => {
+                const on = Number(optBtn.getAttribute("data-ritem" + idx)) === chosen;
+                optBtn.classList.toggle("selected", on);
+                optBtn.setAttribute("aria-pressed", on ? "true" : "false");
+              });
+            }
+            updateReadingSubmitBar(q, r);
           };
+        });
+      });
+      root.querySelectorAll(".subq [data-blank], .subq [data-rshort]").forEach((el) => {
+        el.addEventListener("input", () => {
+          captureReadingAnswers(q, r);
+          updateReadingSubmitBar(q, r);
         });
       });
     }
@@ -1339,6 +1436,7 @@
     r.passageOpen = true;
     r.readingAnswers = {};
     r.readingGrade = null;
+    r.readingTriedSubmit = false;
     r.reviewIdx = null;
   }
 
@@ -1392,27 +1490,25 @@
       r.grade = gradeDictationAnswer(r.textValue, q);
     } else if (type === "reading") {
       captureReadingAnswers(q, r);
+      const prog = readingProgress(q, r);
+      if (prog.missing.length) {
+        r.readingTriedSubmit = true;
+        updateReadingSubmitBar(q, r);
+        showToast(readingMissingText(prog) + "，请先完成全部小题");
+        focusFirstMissingReading(q, r);
+        return;
+      }
       const grades = [];
       let allOk = true;
       (q.items || []).forEach((it, idx) => {
         const ans = r.readingAnswers[idx] || {};
         let g;
-        if (qType(it) === "choice") {
-          if (ans.chosen == null) {
-            g = { ok: false, missing: true };
-          } else g = gradeChoice(it, ans.chosen);
-        } else if (qType(it) === "fill") {
-          g = gradeFill(it, ans.fillValues || []);
-        } else {
-          g = gradeShort(it, ans.textValue || "");
-        }
+        if (qType(it) === "choice") g = gradeChoice(it, ans.chosen);
+        else if (qType(it) === "fill") g = gradeFill(it, ans.fillValues || []);
+        else g = gradeShort(it, ans.textValue || "");
         grades.push(g);
         if (!g.ok) allOk = false;
       });
-      if ((q.items || []).some((it, idx) => qType(it) === "choice" && (r.readingAnswers[idx] || {}).chosen == null)) {
-        showToast("阅读小题里还有选择题没选");
-        return;
-      }
       r.readingGrade = grades;
       r.grade = { ok: allOk };
     }

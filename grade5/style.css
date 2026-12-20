@@ -544,6 +544,16 @@ main {
   color: #8b1e1e;
 }
 .opt.wrong .opt-letter { background: #d64545; color: #fff; }
+.opt.selected {
+  background: #e8eefb;
+  border-color: #2f4a8a;
+  color: #1c315c;
+  box-shadow: 0 0 0 3px rgba(47, 74, 138, 0.2);
+}
+.opt.selected .opt-letter {
+  background: #2f4a8a;
+  color: #fff;
+}
 
 .feedback {
   margin-top: 14px;
@@ -945,6 +955,36 @@ main {
   margin-right: 6px;
 }
 .read-fold { margin-top: 8px; font-size: 13px; color: #6b7280; }
+.reading-submit-bar {
+  margin: 14px 0 4px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1.8px solid #c5d0ea;
+  background: #f4f7fd;
+}
+.reading-progress {
+  font-size: 14px;
+  font-weight: 800;
+  color: #243a6e;
+  line-height: 1.5;
+}
+.reading-missing {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #9a3412;
+  font-weight: 700;
+}
+.reading-submit-bar .btn {
+  width: 100%;
+  margin-top: 10px;
+}
+.reading-submit-bar .btn.ready {
+  box-shadow: 0 4px 14px rgba(47, 74, 138, 0.28);
+}
+.subq.missing {
+  border-color: #d97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.16);
+}
 .subq {
   border: 1.5px solid #e6dfd2;
   border-radius: 14px;
