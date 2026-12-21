@@ -1078,6 +1078,91 @@ main {
 .q-stem { line-height: 1.9; }
 .opt { line-height: 1.75; }
 
+.genre-badge {
+  display: inline-block;
+  margin: 0 0 6px 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #0f766e;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+}
+.materials-body { display: flex; flex-direction: column; gap: 10px; }
+.mat-card {
+  background: #fff;
+  border: 1.5px solid #d7e3f4;
+  border-radius: 14px;
+  padding: 10px 12px;
+  overflow: hidden;
+}
+.mat-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.mat-label {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+}
+.mat-body p { margin: 0 0 6px; }
+.mat-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.mat-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13.5px;
+}
+.mat-table th, .mat-table td {
+  border: 1px solid #c5d4ea;
+  padding: 6px 7px;
+  text-align: left;
+  vertical-align: top;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.mat-table th { background: #eef4ff; font-weight: 800; }
+.mat-note { margin: 6px 0 0; font-size: 12.5px; color: #4b5563; }
+.read-notes {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #fffbeb;
+  border: 1px dashed #f0d48a;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.read-notes ul { margin: 4px 0 0; padding-left: 18px; }
+.usage-guide { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.usage-goal, .usage-tips {
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.usage-goal { background: #eef7f2; border: 1.5px solid #b8dec9; }
+.usage-tips { background: #fff8ee; border: 1.5px solid #f0d2a0; }
+.usage-goal p, .usage-tips p { margin: 4px 0 0; }
+.usage-input { min-height: 168px; }
+.para-no {
+  width: auto;
+  min-width: 20px;
+  padding: 0 2px;
+  background: transparent;
+  color: #1f6f54;
+  font-size: 15px;
+}
+
 .daily-entry {
   width: 100%;
   display: flex;

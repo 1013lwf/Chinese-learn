@@ -51,6 +51,15 @@ function hanCount(text) {
 
 function passageText(passage) {
   if (!passage) return "";
+  if (passage.materials && passage.materials.length) {
+    return passage.materials.map((mat) => {
+      if (!mat) return "";
+      if (mat.type === "table") {
+        return [mat.title || "", (mat.headers || []).join(""), (mat.rows || []).map((r) => (r || []).join("")).join(""), mat.note || ""].join("");
+      }
+      return String(mat.title || "") + ((mat.paras || []).join("") || String(mat.text || ""));
+    }).join("");
+  }
   if (passage.paras && passage.paras.length) return passage.paras.join("");
   return String(passage.text || "");
 }
@@ -110,20 +119,20 @@ const repo = path.join(__dirname, "..");
 const g3 = checkGrade(
   "三年级",
   repo,
-  ["chapters.js", "questions-extra.js", "questions-exam.js", "readings-analog.js", "questions-deepen.js", "questions-skills.js"],
+  ["chapters.js", "questions-extra.js", "questions-exam.js", "readings-analog.js", "questions-deepen.js", "questions-skills.js", "questions-clarity.js"],
   TEXTBOOK.g3,
   DISTINCT.g3,
-  180,
-  320
+  220,
+  420
 );
 const g5 = checkGrade(
   "五年级",
   path.join(repo, "grade5"),
-  ["chapters.js", "questions-extra.js", "questions-exam.js", "readings-analog.js", "questions-deepen.js", "questions-skills.js"],
+  ["chapters.js", "questions-extra.js", "questions-exam.js", "readings-analog.js", "questions-deepen.js", "questions-skills.js", "questions-clarity.js"],
   TEXTBOOK.g5,
   DISTINCT.g5,
-  280,
-  450
+  320,
+  600
 );
 
 const errors = g3.errors.concat(g5.errors);
