@@ -21,6 +21,7 @@ run("questions-exam.js");
 run("readings-analog.js");
 run("questions-deepen.js");
 run("questions-skills.js");
+run("questions-clarity.js");
 
 const chapters = context.window.CHAPTERS || [];
 const errors = [];
@@ -49,6 +50,68 @@ function checkDotMarks(q, label) {
   });
 }
 
+function hanCount(text) {
+  return (String(text || "").match(/[\u4e00-\u9fff]/g) || []).length;
+}
+
+function passagePlain(passage) {
+  if (!passage) return "";
+  if (passage.materials && passage.materials.length) {
+    return passage.materials.map((mat) => {
+      if (!mat) return "";
+      if (mat.type === "table") {
+        return [mat.title || "", (mat.headers || []).join(""), (mat.rows || []).map((r) => (r || []).join("")).join(""), mat.note || ""].join("");
+      }
+      return String(mat.title || "") + ((mat.paras || []).join("") || String(mat.text || ""));
+    }).join("");
+  }
+  if (passage.paras && passage.paras.length) return passage.paras.join("");
+  return String(passage.text || "");
+}
+
+function isNonContinuous(passage) {
+  if (!passage) return false;
+  if (passage.materials && passage.materials.length) return true;
+  return /非连续/.test(String(passage.genre || ""));
+}
+
+function checkReadingQuality(q) {
+  const passage = q.passage || {};
+  need(passage.title, q.id + " 阅读理解缺少标题");
+  need(passage.genre, q.id + " 阅读理解缺少文体标签");
+  const text = passagePlain(passage);
+  const n = hanCount(text);
+  if (isNonContinuous(passage)) {
+    need(Array.isArray(passage.materials) && passage.materials.length >= 2, q.id + " 非连续性文本须有 2 个及以上材料/表格块");
+    need(n >= 220, q.id + " 非连续性文本篇幅不足，实际 " + n + " 字");
+    (passage.materials || []).forEach((mat, i) => {
+      need(mat && (mat.label || mat.title), q.id + " 材料" + (i + 1) + " 缺少标签或标题");
+      if (mat && mat.type === "table") {
+        need(Array.isArray(mat.headers) && mat.headers.length, q.id + " 材料" + (i + 1) + " 表格缺少表头");
+        need(Array.isArray(mat.rows) && mat.rows.length, q.id + " 材料" + (i + 1) + " 表格缺少数据行");
+      } else {
+        need((mat.paras && mat.paras.length) || mat.text, q.id + " 材料" + (i + 1) + " 缺少文字内容");
+      }
+    });
+  } else {
+    need(Array.isArray(passage.paras) && passage.paras.length >= 4, q.id + " 普通阅读须有完整自然段，不得是残缺片段");
+    need(n >= 260 && n <= 420, q.id + " 三年级阅读篇幅应在 260-420 字，实际 " + n);
+  }
+  need(Array.isArray(q.items) && q.items.length === 4, q.id + " 阅读小题应为 4 道");
+  (q.items || []).forEach((it, idx) => {
+    const stem = String(it.q || "");
+    need(/第[①②③④⑤⑥⑦⑧⑨⑩0-9一二三四五六七八九十]+自然段|材料[一二三四五六]|第[①②③④⑤⑥⑦⑧⑨⑩]/.test(stem), q.id + " 小题" + (idx + 1) + " 须标明考查的句段或材料");
+  });
+}
+
+function checkTextFields(q, label) {
+  ["q", "explain", "hint", "sample", "goal", "tips"].forEach((key) => {
+    if (q[key] != null && !String(q[key]).trim()) errors.push(label + " 字段 " + key + " 为空");
+  });
+  (q.opts || []).forEach((opt, i) => need(String(opt || "").trim(), label + " 选项" + (i + 1) + " 为空"));
+  (q.points || []).forEach((p, i) => need(String(p || "").trim(), label + " 得分要点" + (i + 1) + " 为空"));
+}
+
 need(chapters.length === 9, "章节数应为 9，实际 " + chapters.length);
 
 const stats = [];
@@ -63,6 +126,11 @@ chapters.forEach((ch) => {
     need(q.q, q.id + " 缺少题干");
     need(q.explain, q.id + " 缺少解析");
     checkDotMarks(q, q.id);
+    checkTextFields(q, q.id);
+    if (q.tag === "词句段运用") {
+      need(type !== "choice", q.id + " 词句段运用严禁使用选择题");
+      need(type === "short", q.id + " 词句段运用应为开放式小练笔");
+    }
     if (type === "choice") {
       need(Array.isArray(q.opts) && q.opts.length >= 2, q.id + " 选择题选项不足");
       need(typeof q.ans === "number" && q.ans >= 0 && q.ans < q.opts.length, q.id + " 选择题答案越界");
@@ -84,9 +152,10 @@ chapters.forEach((ch) => {
       need(han(q.prompt).indexOf(han(q.full)) === -1, q.id + " 提示泄露了完整原文");
       need(han(q.hint).indexOf(han(q.full)) === -1, q.id + " 小锦囊泄露了完整原文");
     } else if (type === "reading") {
-      need(q.passage && (q.passage.text || (q.passage.paras && q.passage.paras.length)), q.id + " 阅读理解缺少短文");
+      need(q.passage && (q.passage.text || (q.passage.paras && q.passage.paras.length) || (q.passage.materials && q.passage.materials.length)), q.id + " 阅读理解缺少短文");
       const analogMark = String((q.passage && (q.passage.title || "")) + " " + (q.passage && (q.passage.source || "")));
       need(/课外类文/.test(analogMark), q.id + " 阅读材料须标注课外类文");
+      checkReadingQuality(q);
       need(Array.isArray(q.items) && q.items.length >= 2 && q.items.length <= 4, q.id + " 阅读小题数量应在 2-4 道");
       (q.items || []).forEach((it, idx) => {
         const st = it.type || "choice";
@@ -114,6 +183,14 @@ chapters.forEach((ch) => {
   need(counts.dictation >= 2, ch.id + " 默写题不足 2 道");
   stats.push({ id: ch.id, title: ch.title, total: ch.questions.length, counts });
 });
+
+const nonCont = [];
+chapters.forEach((ch) => {
+  (ch.questions || []).forEach((q) => {
+    if ((q.type || "choice") === "reading" && isNonContinuous(q.passage)) nonCont.push(q.id);
+  });
+});
+need(nonCont.length >= 4 && nonCont.length <= 6, "三年级非连续性文本应为 4-6 篇，实际 " + nonCont.length);
 
 if (errors.length) {
   console.error("校验失败：");

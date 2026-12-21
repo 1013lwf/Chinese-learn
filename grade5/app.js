@@ -582,8 +582,27 @@
     return "";
   }
 
+  const CIRCLED_NOS = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳";
+
+  function paraLabel(idx) {
+    return CIRCLED_NOS.charAt(idx) || String(idx + 1);
+  }
+
+  function materialPlainText(mat) {
+    if (!mat) return "";
+    if (mat.type === "table") {
+      const head = (mat.headers || []).join("");
+      const rows = (mat.rows || []).map((row) => (row || []).join("")).join("");
+      return String(mat.title || "") + head + rows + String(mat.note || "");
+    }
+    return String(mat.title || "") + ((mat.paras || []).join("") || String(mat.text || ""));
+  }
+
   function passageParas(passage) {
     if (!passage) return [];
+    if (passage.materials && passage.materials.length) {
+      return passage.materials.map(materialPlainText).filter(Boolean);
+    }
     if (passage.paras && passage.paras.length) return passage.paras;
     const text = String(passage.text || "").trim();
     if (!text) return [];
@@ -591,6 +610,68 @@
     if (byNl.length > 1) return byNl;
     const parts = text.match(/[^。]+。?/g) || [text];
     return parts.map((s) => s.trim()).filter(Boolean);
+  }
+
+  function isUsagePractice(q) {
+    return !!(q && q.tag === "词句段运用" && qType(q) === "short");
+  }
+
+  function renderUsageGuide(q) {
+    if (!isUsagePractice(q)) return "";
+    const goal = q.goal || "紧扣本单元语文园地“词句段运用”，把学到的写法用到自己的表达中。";
+    const tips = q.tips || q.hint || "先读清要求，再写完整的句子或一段话，不要只填一个词。";
+    return (
+      '<div class="usage-guide">' +
+        '<div class="usage-goal"><strong>🎯 单元练笔目标</strong><p>' + fmt(goal) + "</p></div>" +
+        '<div class="usage-tips"><strong>📝 审题与写作小贴士</strong><p>' + fmt(tips) + "</p></div>" +
+      "</div>"
+    );
+  }
+
+  function renderMaterialBlock(mat) {
+    const label = esc(mat.label || "材料");
+    const title = mat.title ? "<strong>" + fmt(mat.title) + "</strong>" : "";
+    let body = "";
+    if (mat.type === "table") {
+      const headers = mat.headers || [];
+      const rows = mat.rows || [];
+      body =
+        '<div class="mat-table-wrap"><table class="mat-table">' +
+          (headers.length
+            ? "<thead><tr>" + headers.map((h) => "<th>" + fmt(h) + "</th>").join("") + "</tr></thead>"
+            : "") +
+          "<tbody>" +
+            rows.map((row) => "<tr>" + (row || []).map((cell) => "<td>" + fmt(cell) + "</td>").join("") + "</tr>").join("") +
+          "</tbody>" +
+        "</table></div>" +
+        (mat.note ? '<p class="mat-note">' + fmt(mat.note) + "</p>" : "");
+    } else {
+      const paras = (mat.paras && mat.paras.length) ? mat.paras : [String(mat.text || "")];
+      body = paras.map((p) => "<p>" + fmt(p) + "</p>").join("");
+    }
+    return (
+      '<section class="mat-card">' +
+        '<div class="mat-head"><span class="mat-label">' + label + "</span>" + title + "</div>" +
+        '<div class="mat-body">' + body + "</div>" +
+      "</section>"
+    );
+  }
+
+  function renderPassageBody(passage) {
+    if (!passage) return '<div class="read-body"><p>暂无短文。</p></div>';
+    const notes = passage.notes && passage.notes.length
+      ? '<div class="read-notes"><strong>注释</strong><ul>' + passage.notes.map((n) => "<li>" + fmt(n) + "</li>").join("") + "</ul></div>"
+      : "";
+    if (passage.materials && passage.materials.length) {
+      return '<div class="read-body materials-body">' + passage.materials.map(renderMaterialBlock).join("") + notes + "</div>";
+    }
+    const paras = passageParas(passage);
+    return (
+      '<div class="read-body">' +
+        paras.map((p, i) => '<p><span class="para-no" title="第' + (i + 1) + '自然段">' + paraLabel(i) + "</span>" + fmt(p) + "</p>").join("") +
+        notes +
+      "</div>"
+    );
   }
 
   const root = document.getElementById("app");
@@ -1404,8 +1485,8 @@
         '<div><strong>命中要点：</strong>' + (grade.hits.length ? grade.hits.map((h) => '<span class="kw hit">' + esc(h) + "</span>").join("") : "暂未命中") + "</div>" +
         '<div><strong>还可补充：</strong>' + (grade.misses.length ? grade.misses.map((h) => '<span class="kw miss">' + esc(h) + "</span>").join("") : "要点都写到啦") + "</div>" +
       "</div>" +
-      '<div class="sample-box"><strong>参考范例：</strong>' + esc(q.sample || "") + "</div>" +
-      '<div class="points-box"><strong>得分要点：</strong><ul>' + (q.points || []).map((p) => "<li>" + esc(p) + "</li>").join("") + "</ul></div>" +
+      '<div class="sample-box"><strong>' + (isUsagePractice(q) ? "✨ 优秀范例" : "参考范例") + "：</strong>" + esc(q.sample || "") + "</div>" +
+      '<div class="points-box"><strong>' + (isUsagePractice(q) ? "✅ 评分要点自查清单" : "得分要点") + "：</strong><ul>" + (q.points || []).map((p) => "<li>" + esc(p) + "</li>").join("") + "</ul></div>" +
       (!grade.ok
         ? '<div class="self-eval">' +
             '<div>如果你换了一种好说法，可以对照范例自己评一评：</div>' +
@@ -1421,7 +1502,6 @@
   }
 
   function renderReadingBody(q, r) {
-    const paras = passageParas(q.passage);
     const open = r.passageOpen !== false;
     const answered = r.answered;
     const itemsHtml = (q.items || []).map((it, idx) => {
@@ -1451,16 +1531,17 @@
     }).join("");
 
     return (
-      '<div class="read-card ' + (q.passage && q.passage.kind === "material" ? "material" : "") + (q.passage && /课外类文/.test((q.passage.source || "") + (q.passage.title || "")) ? " analog" : "") + '">' +
+      '<div class="read-card ' + (q.passage && (q.passage.kind === "material" || q.passage.layout === "materials" || (q.passage.materials && q.passage.materials.length)) ? "material" : "") + (q.passage && /课外类文/.test((q.passage.source || "") + (q.passage.title || "")) ? " analog" : "") + '">' +
         '<div class="read-head">' +
           "<div>" +
             (q.passage && /课外类文/.test((q.passage.source || "") + (q.passage.title || "")) ? '<span class="read-badge">课外类文阅读</span>' : "") +
+            (q.passage && q.passage.genre ? '<span class="genre-badge">文体：' + esc(q.passage.genre) + "</span>" : "") +
             "<strong>" + esc((q.passage && q.passage.title) || "阅读短文") + "</strong>" +
             '<div class="read-source">' + esc((q.passage && q.passage.source) || "") + "</div></div>" +
           '<button class="btn soft sm" id="btn-toggle-passage">' + (open ? "收起短文" : "展开短文") + "</button>" +
         "</div>" +
         (open
-          ? '<div class="read-body">' + paras.map((p, i) => '<p><span class="para-no">' + (i + 1) + "</span>" + fmt(p) + "</p>").join("") + "</div>"
+          ? renderPassageBody(q.passage)
           : '<div class="read-fold">短文已收起，点“展开短文”可以继续阅读。</div>') +
       "</div>" +
       itemsHtml +
@@ -1591,10 +1672,12 @@
     } else if (type === "fill") {
       bodyHtml = renderFillInputs(q, view.fillValues, answered, view.grade && view.grade.details);
     } else if (type === "short") {
+      const usage = isUsagePractice(q);
       bodyHtml =
+        renderUsageGuide(q) +
         '<div class="char-tip">已写 <span id="char-count">' + String(view.textValue || "").length + "</span> 字 · 建议至少 " + (q.minChars || 6) + " 字</div>" +
-        '<textarea class="short-input" id="answer-text" rows="5" ' + (answered ? "readonly" : "") +
-          ' placeholder="先看小锦囊，再写下你的想法">' + esc(view.textValue || "") + "</textarea>";
+        '<textarea class="short-input' + (usage ? " usage-input" : "") + '" id="answer-text" rows="' + (usage ? "8" : "5") + '" ' + (answered ? "readonly" : "") +
+          ' placeholder="' + (usage ? "请按单元练笔目标写下完整的句子或一段话" : "先看小锦囊，再写下你的想法") + '">' + esc(view.textValue || "") + "</textarea>";
       if (answered) bodyHtml += renderShortFeedback(q, view.grade, view.selfEval, null, reviewing);
     } else if (type === "dictation") {
       bodyHtml =
