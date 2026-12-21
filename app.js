@@ -287,6 +287,14 @@
       .replace(/"/g, "&quot;");
   }
 
+  function fmt(str) {
+    return esc(str).replace(/\[\[([^\[\]]+?)\]\]/g, function (_, word) {
+      return '<span class="dot-word">' + Array.from(word).map(function (ch) {
+        return '<span class="dot-char">' + ch + "</span>";
+      }).join("") + "</span>";
+    });
+  }
+
   function shuffle(arr) {
     const a = arr.slice();
     for (let i = a.length - 1; i > 0; i--) {
@@ -639,6 +647,312 @@
     });
   }
 
+
+  const DAILY_KEY = "chinese-learn-daily-v1";
+  const AREA_META = {
+    words: { name: "字词", kind: "topic", topicId: "words" },
+    usage: { name: "词句段运用", kind: "topic", topicId: "usage" },
+    transform: { name: "句型转换", kind: "topic", topicId: "transform" },
+    sick: { name: "病句修改", kind: "topic", topicId: "sick" },
+    oral: { name: "口语交际", kind: "topic", topicId: "oral" },
+    reading: { name: "阅读理解", kind: "type", typeId: "reading" },
+    dictation: { name: "默写", kind: "type", typeId: "dictation" },
+    choice: { name: "选择", kind: "type", typeId: "choice" },
+    fill: { name: "填空", kind: "type", typeId: "fill" },
+    short: { name: "简答", kind: "type", typeId: "short" }
+  };
+  const AREA_ADVICE = {
+    words: "把今天错过的多音字、形近字各抄两遍，每个字组两个词语，晚上合上本子再默写一遍。",
+    usage: "回到课文原句，先圈出关键词，再口头说一遍这个词或句子为什么要这样用。",
+    transform: "先找出原句主干，再按把字句、被字句或反问句的规则一步步改，改完读一遍是否通顺。",
+    sick: "先判断病因是成分残缺、搭配不当、重复还是前后矛盾，改完再读，确认意思没有变。",
+    oral: "按“先打招呼、再说清事情、最后礼貌结束”对着家人完整说一遍，请对方提一个追问。",
+    reading: "先读题目，再回短文找出原句，用笔标出答题依据，不要只凭印象选择。",
+    dictation: "先看引子回忆后文，把易错字单独写三遍，再整段默写，写完对照原文圈出错字。",
+    choice: "把每个选项和题干逐条对照，先排除明显不符的，再比较剩下两项的差别。",
+    fill: "先把整句读完整再填空，填好后连起来读一遍，确认词语和句子都通顺。",
+    short: "按“先说观点、再引课文依据、最后用自己的话收束”三步来写，至少写满两个要点。"
+  };
+
+  function localDateKey(d) {
+    const dt = d || new Date();
+    return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+  }
+
+  function emptyBucket() {
+    return { total: 0, correct: 0, wrong: 0 };
+  }
+
+  function emptyDay() {
+    return { total: 0, correct: 0, wrong: 0, maxCombo: 0, stars: 0, types: {}, topics: {}, chapters: {} };
+  }
+
+  function loadDaily() {
+    try {
+      const raw = localStorage.getItem(DAILY_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function pruneDaily(store) {
+    const keys = Object.keys(store).sort();
+    while (keys.length > 7) delete store[keys.shift()];
+    return store;
+  }
+
+  function saveDaily(store) {
+    try { localStorage.setItem(DAILY_KEY, JSON.stringify(pruneDaily(store))); } catch {}
+  }
+
+  function bumpBucket(map, key, ok) {
+    if (!key) return;
+    const b = map[key] || emptyBucket();
+    b.total += 1;
+    if (ok) b.correct += 1;
+    else b.wrong += 1;
+    map[key] = b;
+  }
+
+  function topicKeysOf(q) {
+    const keys = [];
+    const type = qType(q);
+    const tag = (q && q.tag) || "";
+    if (AREA_META[type]) keys.push(type);
+    Object.keys(TOPICS).forEach((id) => {
+      if (TOPICS[id].match(tag) && type !== "reading" && type !== "dictation") keys.push(id);
+    });
+    return keys;
+  }
+
+  function todayRecord() {
+    const store = loadDaily();
+    const key = localDateKey();
+    return Object.assign(emptyDay(), store[key] || {});
+  }
+
+  function recordDailyAnswer(q, ok, combo) {
+    if (!q) return;
+    const store = loadDaily();
+    const key = localDateKey();
+    const day = Object.assign(emptyDay(), store[key] || {});
+    day.types = day.types || {};
+    day.topics = day.topics || {};
+    day.chapters = day.chapters || {};
+    day.total += 1;
+    if (ok) day.correct += 1;
+    else day.wrong += 1;
+    if ((combo || 0) > (day.maxCombo || 0)) day.maxCombo = combo || 0;
+    bumpBucket(day.types, qType(q), ok);
+    topicKeysOf(q).forEach((k) => bumpBucket(day.topics, k, ok));
+    bumpBucket(day.chapters, q.chId || "rev", ok);
+    store[key] = day;
+    saveDaily(store);
+  }
+
+  function recordDailyStars(n) {
+    if (!n) return;
+    const store = loadDaily();
+    const key = localDateKey();
+    const day = Object.assign(emptyDay(), store[key] || {});
+    day.stars = (day.stars || 0) + n;
+    store[key] = day;
+    saveDaily(store);
+  }
+
+  function adjustDailySelfEval(q) {
+    const store = loadDaily();
+    const key = localDateKey();
+    const day = store[key];
+    if (!day || !day.wrong) return;
+    day.wrong -= 1;
+    day.correct += 1;
+    function fix(map, k) {
+      const b = map && map[k];
+      if (!b || !b.wrong) return;
+      b.wrong -= 1;
+      b.correct += 1;
+    }
+    fix(day.types, qType(q));
+    topicKeysOf(q).forEach((k) => fix(day.topics, k));
+    fix(day.chapters, q.chId || "rev");
+    store[key] = day;
+    saveDaily(store);
+  }
+
+  function areaStats(day) {
+    const rows = [];
+    Object.keys(AREA_META).forEach((id) => {
+      const b = (day.topics && day.topics[id]) || (day.types && day.types[id]);
+      if (!b || !b.total) return;
+      rows.push({
+        id: id,
+        name: AREA_META[id].name,
+        total: b.total,
+        correct: b.correct,
+        wrong: b.wrong,
+        acc: Math.round((b.correct / b.total) * 100)
+      });
+    });
+    C.forEach((ch) => {
+      const b = day.chapters && day.chapters[ch.id];
+      if (!b || !b.total) return;
+      rows.push({
+        id: "ch:" + ch.id,
+        name: ch.num + " " + ch.title,
+        total: b.total,
+        correct: b.correct,
+        wrong: b.wrong,
+        acc: Math.round((b.correct / b.total) * 100),
+        chId: ch.id
+      });
+    });
+    return rows;
+  }
+
+  function pickStrong(rows) {
+    return rows
+      .filter((r) => r.total >= 1 && (r.acc === 100 || (r.total >= 2 && r.acc >= 80)))
+      .sort((a, b) => b.acc - a.acc || b.total - a.total)
+      .slice(0, 3);
+  }
+
+  function pickWeak(rows) {
+    return rows
+      .filter((r) => r.wrong > 0 && (r.acc < 80 || r.wrong >= 2))
+      .sort((a, b) => a.acc - b.acc || b.wrong - a.wrong)
+      .slice(0, 3);
+  }
+
+  function adviceFor(row) {
+    if (!row) return "今天先完成一轮闯关，做完就能看到更具体的复习建议。";
+    if (row.chId) return "回到「" + row.name + "」先看知识卡，再专练这个单元里今天错过的题型，每题都对照解析说出理由。";
+    return AREA_ADVICE[row.id] || "把今天的错题再做一遍，对照解析说出为什么这样选。";
+  }
+
+  function closeDailyModal() {
+    const mask = document.getElementById("daily-mask");
+    if (mask) mask.remove();
+  }
+
+  function practiceWeakArea(row) {
+    closeDailyModal();
+    if (!row) {
+      const next = C.find((ch) => !(S.cleared[ch.id] > 0)) || C[0];
+      if (next) startChapterRound(next.id, "all");
+      return;
+    }
+    if (row.chId) {
+      startChapterRound(row.chId, "all");
+      return;
+    }
+    const meta = AREA_META[row.id];
+    if (meta && meta.topicId) {
+      startTopicRound(meta.topicId);
+      return;
+    }
+    if (meta && meta.typeId) {
+      startChapterRound("rev", meta.typeId);
+      return;
+    }
+    startChapterRound("rev", "all");
+  }
+
+  function showDailyFeedback() {
+    closeDailyModal();
+    const day = todayRecord();
+    const rows = areaStats(day);
+    const strong = pickStrong(rows);
+    const weak = pickWeak(rows);
+    const acc = day.total ? Math.round((day.correct / day.total) * 100) : 0;
+    const allRight = day.total > 0 && day.wrong === 0;
+    const nextCh = C.find((ch) => !(S.cleared[ch.id] > 0));
+
+    let overview;
+    if (!day.total) {
+      overview = "今天还没有答题记录。先挑一个单元闯关，或者做一组专项练习，做完就能看到专属于你的反馈。";
+    } else {
+      overview = "今天做了 " + day.total + " 题，答对 " + day.correct + " 题，正确率 " + acc + "%。" +
+        (day.maxCombo ? "最高连对 " + day.maxCombo + " 题。" : "") +
+        (day.stars ? "今日获得 " + day.stars + " 颗星。" : "");
+    }
+
+    let strongHtml;
+    if (!day.total) {
+      strongHtml = "先完成几道题，优势会自动出现在这里。你可以从字词或阅读开始热热身。";
+    } else if (strong.length) {
+      strongHtml = strong.map((r) => "「" + r.name + "」正确率 " + r.acc + "%（" + r.correct + "/" + r.total + "）").join("；") +
+        "。这些地方掌握得很扎实，继续保持这种认真读题的劲头！";
+    } else {
+      strongHtml = "今天已经动手练习了，这本身就很棒。把会做的题再讲给自己听一遍，优势会越来越明显。";
+    }
+
+    let weakHtml;
+    let adviceHtml;
+    if (!day.total) {
+      weakHtml = "今天还没有暴露弱项。先做一轮题，系统才能帮你找出需要加强的地方。";
+      adviceHtml = "建议先完成一轮综合闯关，或去极速挑战热身。做完后回到这里，就能看到针对性建议。";
+    } else if (allRight) {
+      weakHtml = "今天零失误，全部答对！这是非常出色的表现。";
+      adviceHtml = nextCh
+        ? "可以挑战尚未通关的「" + nextCh.num + " " + nextCh.title + "」，或者去极速挑战检验速度和准确率。"
+        : "各单元都已通关，可以去极速挑战刷新纪录，或把错题本再清一遍巩固记忆。";
+    } else if (weak.length) {
+      weakHtml = weak.map((r) => "「" + r.name + "」错了 " + r.wrong + " 题，正确率 " + r.acc + "%").join("；") + "。这些地方值得今晚再练一练。";
+      adviceHtml = weak.map((r) => adviceFor(r)).join("");
+    } else {
+      weakHtml = "今天有少量失误，但还没有特别集中的弱项。把错题订正清楚，就能稳住正确率。";
+      adviceHtml = "打开错题本，把今天错过的题再做一遍，对照解析说出正确理由。";
+    }
+
+    const weakTarget = weak[0] || null;
+    const mask = document.createElement("div");
+    mask.className = "daily-mask";
+    mask.id = "daily-mask";
+    mask.innerHTML =
+      '<div class="daily-modal" role="dialog" aria-modal="true" aria-labelledby="daily-title">' +
+        '<button type="button" class="daily-close" id="btn-daily-close" aria-label="关闭今日学习反馈">关闭</button>' +
+        '<h2 id="daily-title">📊 今日学习反馈</h2>' +
+        '<section class="daily-block"><h3>今日概况</h3><p>' + esc(overview) + "</p></section>" +
+        '<section class="daily-block"><h3>🌟 优势在哪</h3><p>' + esc(strongHtml) + "</p></section>" +
+        '<section class="daily-block"><h3>🔍 弱项在哪</h3><p>' + esc(weakHtml) + "</p></section>" +
+        '<section class="daily-block"><h3>💪 应该怎么加强</h3><p>' + esc(adviceHtml) + "</p></section>" +
+        '<div class="daily-actions">' +
+          '<button type="button" class="btn primary" id="btn-daily-weak">' + (allRight ? (nextCh ? "去挑战未通关章节" : "去极速挑战") : "去练薄弱专项") + "</button>" +
+          '<button type="button" class="btn warm" id="btn-daily-mistakes">去错题本巩固</button>' +
+          '<button type="button" class="btn soft" id="btn-daily-close2">关闭，继续查看成绩</button>' +
+        "</div>" +
+      "</div>";
+    document.body.appendChild(mask);
+
+    mask.addEventListener("click", (ev) => {
+      if (ev.target === mask) closeDailyModal();
+    });
+    document.getElementById("btn-daily-close").onclick = () => { SFX.click(); closeDailyModal(); };
+    document.getElementById("btn-daily-close2").onclick = () => { SFX.click(); closeDailyModal(); };
+    document.getElementById("btn-daily-mistakes").onclick = () => {
+      SFX.click();
+      closeDailyModal();
+      renderMistakes("all");
+    };
+    document.getElementById("btn-daily-weak").onclick = () => {
+      SFX.click();
+      if (allRight && !nextCh) {
+        closeDailyModal();
+        startArcade();
+        return;
+      }
+      if (allRight && nextCh) {
+        closeDailyModal();
+        startChapterRound(nextCh.id, "all");
+        return;
+      }
+      practiceWeakArea(weakTarget);
+    };
+  }
+
   function renderMenu() {
     stopArcadeTimer();
     view = "menu";
@@ -703,6 +1017,10 @@
             "</div>" +
           "</div>" +
         "</section>" +
+        '<button type="button" class="daily-entry" id="btn-daily-open">' +
+          '<span>📊 今日学习反馈</span>' +
+          '<span class="daily-count">今日已做 ' + todayRecord().total + ' 题</span>' +
+        "</button>" +
         '<section class="quick-modes">' +
           '<button class="mode-card mistakes" data-go="mistakes">' +
             (mCount > 0 ? '<span class="badge-dot">' + mCount + "</span>" : "") +
@@ -752,6 +1070,8 @@
         startTopicRound(b.getAttribute("data-topic"));
       };
     });
+    const dailyBtn = document.getElementById("btn-daily-open");
+    if (dailyBtn) dailyBtn.onclick = () => { SFX.click(); showDailyFeedback(); };
   }
 
   function renderLesson(chId) {
@@ -911,6 +1231,7 @@
       showToast("✨ 2 连击！+" + bonusXp + "经验");
     }
     if (r.combo >= 5) grantBadge("combo5");
+    recordDailyAnswer(q, true, r.combo);
     if (r.mode === "mistakes" && S.mistakes[q.id]) {
       delete S.mistakes[q.id];
       S.slayedCount = (S.slayedCount || 0) + 1;
@@ -925,6 +1246,7 @@
     r.combo = 0;
     SFX.wrong();
     recordMistake(q);
+    recordDailyAnswer(q, false, 0);
     saveState();
   }
 
@@ -976,7 +1298,7 @@
           return (
             '<button type="button" class="' + cls + '" data-' + prefix + '="' + i + '" aria-pressed="' + (selected ? "true" : "false") + '" ' + (answered ? "disabled" : "") + ">" +
               '<span class="opt-letter">' + letters[i] + "</span>" +
-              "<span>" + esc(opt) + "</span>" +
+              "<span>" + fmt(opt) + "</span>" +
             "</button>"
           );
         }).join("") +
@@ -1119,9 +1441,9 @@
         '<article class="subq' + (incomplete ? " missing" : "") + '" id="subq-' + idx + '">' +
           '<div class="subq-head"><span class="subq-no">第' + (idx + 1) + "小题</span>" + typeBadge(qType(it)) +
             '<span class="q-tag">' + esc(it.tag || "") + "</span></div>" +
-          '<p class="q-stem sub">' + esc(it.q) + "</p>" +
+          '<p class="q-stem sub">' + fmt(it.q) + "</p>" +
           body +
-          (answered && g ? '<div class="sub-explain">' + (g.ok || ans.selfEval === "ok" ? "✅ " : "💡 ") + esc(it.explain || "") + "</div>" : "") +
+          (answered && g ? '<div class="sub-explain">' + (g.ok || ans.selfEval === "ok" ? "✅ " : "💡 ") + fmt(it.explain || "") + "</div>" : "") +
         "</article>"
       );
     }).join("");
@@ -1136,7 +1458,7 @@
           '<button class="btn soft sm" id="btn-toggle-passage">' + (open ? "收起短文" : "展开短文") + "</button>" +
         "</div>" +
         (open
-          ? '<div class="read-body">' + paras.map((p, i) => '<p><span class="para-no">' + (i + 1) + "</span>" + esc(p) + "</p>").join("") + "</div>"
+          ? '<div class="read-body">' + paras.map((p, i) => '<p><span class="para-no">' + (i + 1) + "</span>" + fmt(p) + "</p>").join("") + "</div>"
           : '<div class="read-fold">短文已收起，点“展开短文”可以继续阅读。</div>') +
       "</div>" +
       itemsHtml +
@@ -1300,7 +1622,7 @@
               ? (view.mode === "mistakes" ? "💥 错题怪被消灭啦！已自动移出错题本" : "✅ 回答正确！" + (combo >= 3 ? " 妙笔生花 " + combo + " 连击！" : combo >= 2 ? " " + combo + " 连击！" : ""))
               : "💡 再仔细想想哦，这道题已自动收入错题本") +
           "</div>" +
-          "<div><strong>解析：</strong>" + esc(q.explain || "") + "</div>" +
+          "<div><strong>解析：</strong>" + fmt(q.explain || "") + "</div>" +
         "</div>";
     }
 
@@ -1356,8 +1678,8 @@
             '<div class="q-meta-left">' + typeBadge(type) + '<span class="q-tag">' + esc(q.tag) + "</span></div>" +
             (!answered ? '<button class="btn soft sm" id="btn-hint">💡 小锦囊</button>' : '<span style="font-size:12px;color:#6b7280">题号 ' + esc(q.id) + "</span>") +
           "</div>" +
-          '<p class="q-stem">' + esc(q.q) + "</p>" +
-          (view.hintOpen && !answered ? '<div class="hint-box">💡 <strong>墨宝小锦囊：</strong>' + esc(q.hint || "再读一遍题目，抓住关键词。") + "</div>" : "") +
+          '<p class="q-stem">' + fmt(q.q) + "</p>" +
+          (view.hintOpen && !answered ? '<div class="hint-box">💡 <strong>墨宝小锦囊：</strong>' + fmt(q.hint || "再读一遍题目，抓住关键词。") + "</div>" : "") +
           bodyHtml +
           fbHtml +
           '<div class="q-actions">' + navHtml + "</div>" +
@@ -1598,6 +1920,7 @@
       }
       SFX.correct(1);
       saveState();
+      adjustDailySelfEval(q);
     } else {
       SFX.click();
     }
@@ -1624,6 +1947,7 @@
         S.totalCorrect++;
         if (S.mistakes[q.id]) delete S.mistakes[q.id];
         saveState();
+        adjustDailySelfEval(q);
       }
     }
     saveHistory(r);
@@ -1656,9 +1980,11 @@
       const all8 = ["u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8"].every((id) => (S.cleared[id] || 0) > 0);
       if (all8) grantBadge("all_units");
     }
+    recordDailyStars(earnedStars);
     saveState();
     view = "result";
     renderResult();
+    showDailyFeedback();
   }
 
   function renderResult() {
@@ -1726,9 +2052,9 @@
                 "<span>" + typeBadge(qType(q)) + " " + esc(q.chNum) + " · " + esc(q.tag) + " · 错 " + m.wrongCount + " 次</span>" +
                 '<button class="btn soft sm" data-del-m="' + q.id + '">移出</button>' +
               "</div>" +
-              '<div class="m-q">' + esc(q.q) + "</div>" +
-              '<div class="m-ans">参考答案：' + esc(correctAnswerText(q)) + "</div>" +
-              '<div class="m-exp">解析：' + esc(q.explain || "") + "</div>" +
+              '<div class="m-q">' + fmt(q.q) + "</div>" +
+              '<div class="m-ans">参考答案：' + fmt(correctAnswerText(q)) + "</div>" +
+              '<div class="m-exp">解析：' + fmt(q.explain || "") + "</div>" +
             "</article>"
           );
         }).join("");
@@ -1824,10 +2150,12 @@
     if (bonusStars > 0) S.stars += bonusStars;
     if (arcade.score > S.arcadeBest) S.arcadeBest = arcade.score;
     if (arcade.score >= 8) grantBadge("arcade8");
+    recordDailyStars(Math.floor(arcade.score / 3));
     saveState();
     SFX.fanfare();
     if (arcade.score >= 5) burstConfetti(26);
     renderArcade();
+    showDailyFeedback();
   }
 
   function settleArcade(ok) {
@@ -1843,6 +2171,7 @@
       grantBadge("first_ok");
       if (a.combo >= 3) grantBadge("combo3");
       if (a.combo >= 5) grantBadge("combo5");
+      recordDailyAnswer(q, true, a.combo);
       saveState();
       renderArcade();
       setTimeout(() => { if (arcade && !arcade.over) nextArcadeQ(); }, 520);
@@ -1851,6 +2180,7 @@
       a.hearts--;
       SFX.wrong();
       recordMistake(q);
+      recordDailyAnswer(q, false, 0);
       saveState();
       renderArcade();
       setTimeout(() => {
@@ -1917,7 +2247,7 @@
         "</div>" +
         '<section class="qbox">' +
           '<div class="q-meta"><div class="q-meta-left">' + typeBadge(type) + '<span class="q-tag">' + esc(q.tag) + '</span></div><span style="font-size:12px;color:#6b7280">' + (a.combo >= 2 ? "🔥 " + a.combo + "连击" : "选择 / 快填 / 短默") + "</span></div>" +
-          '<p class="q-stem">' + esc(q.q) + "</p>" +
+          '<p class="q-stem">' + fmt(q.q) + "</p>" +
           body +
           (type !== "choice" && !a.answered ? '<div class="q-actions"><button class="btn primary" id="btn-arc-submit">提交</button></div>' : "") +
         "</section>" +

@@ -28,18 +28,32 @@ def ok(msg):
     print("OK:", msg)
 
 
+def strip_marks(text):
+    import re
+    return re.sub(r"\[\[([^\[\]]+)\]\]", r"\1", text or "")
+
+
 def lookup(page, stem):
-    return page.evaluate(
+    q = page.evaluate(
         """(stem) => {
+          const strip = (s) => String(s || "").replace(/\\[\\[([^\\[\\]]+)\\]\\]/g, "$1");
           for (const ch of (window.CHAPTERS || [])) {
             for (const q of (ch.questions || [])) {
-              if (q.q === stem) return q;
+              if (strip(q.q) === stem) return q;
             }
           }
           return null;
         }""",
         stem,
     )
+    if not q:
+        return None
+    if q.get("opts"):
+        q["opts"] = [strip_marks(opt) for opt in q["opts"]]
+    for item in q.get("items") or []:
+        if item.get("opts"):
+            item["opts"] = [strip_marks(opt) for opt in item["opts"]]
+    return q
 
 
 def answer_current(page):

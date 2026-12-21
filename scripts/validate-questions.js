@@ -26,9 +26,27 @@ const chapters = context.window.CHAPTERS || [];
 const errors = [];
 const TYPES = ["choice", "fill", "reading", "short", "dictation"];
 const ids = new Set();
+const DOT_MENTION = /加点|带点|着重号/;
+const DOT_MARK = /\[\[[^\[\]]+\]\]/;
 
 function need(cond, msg) {
   if (!cond) errors.push(msg);
+}
+
+function hasDotMark(value) {
+  return DOT_MARK.test(JSON.stringify(value == null ? "" : value));
+}
+
+function checkDotMarks(q, label) {
+  if (DOT_MENTION.test(String(q.q || "")) && !hasDotMark(q)) {
+    errors.push(label + " 题干提到加点/带点，但缺少 [[加点字]] 标记");
+  }
+  (q.items || []).forEach((it, idx) => {
+    if (!DOT_MENTION.test(String(it.q || ""))) return;
+    if (!hasDotMark(it) && !hasDotMark(q.passage)) {
+      errors.push(label + " 小题" + (idx + 1) + " 提到加点/带点，但缺少 [[加点字]] 标记");
+    }
+  });
 }
 
 need(chapters.length === 9, "章节数应为 9，实际 " + chapters.length);
@@ -44,6 +62,7 @@ chapters.forEach((ch) => {
     ids.add(q.id);
     need(q.q, q.id + " 缺少题干");
     need(q.explain, q.id + " 缺少解析");
+    checkDotMarks(q, q.id);
     if (type === "choice") {
       need(Array.isArray(q.opts) && q.opts.length >= 2, q.id + " 选择题选项不足");
       need(typeof q.ans === "number" && q.ans >= 0 && q.ans < q.opts.length, q.id + " 选择题答案越界");
