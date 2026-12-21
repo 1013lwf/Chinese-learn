@@ -12,22 +12,22 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=20261219-8">
+<link rel="stylesheet" href="style.css?v=20261221-2">
 </head>
 <body>
 <div id="app"></div>
-<script src="chapters.js?v=20261219-8"></script>
-<script src="questions-extra.js?v=20261219-8"></script>
-<script src="questions-exam.js?v=20261219-8"></script>
-<script src="readings-analog.js?v=20261219-8"></script>
-<script src="questions-deepen.js?v=20261219-8"></script>
-<script src="questions-skills.js?v=20261219-8"></script>
-<script src="app.js?v=20261219-8"></script>
+<script src="chapters.js?v=20261221-2"></script>
+<script src="questions-extra.js?v=20261221-2"></script>
+<script src="questions-exam.js?v=20261221-2"></script>
+<script src="readings-analog.js?v=20261221-2"></script>
+<script src="questions-deepen.js?v=20261221-2"></script>
+<script src="questions-skills.js?v=20261221-2"></script>
+<script src="app.js?v=20261221-2"></script>
 <script>
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.protocol === "http:")) {
   window.addEventListener("load", function () {
     var hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register("./sw.js?v=20261219-8").then(function (reg) {
+    navigator.serviceWorker.register("./sw.js?v=20261221-2").then(function (reg) {
       if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
       reg.addEventListener("updatefound", function () {
         var sw = reg.installing;
