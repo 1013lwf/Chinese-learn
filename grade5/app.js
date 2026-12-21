@@ -204,58 +204,60 @@
     const animCls = mood === "happy" || mood === "cheer" ? "bounce" : mood === "oops" ? "shake" : "";
 
     const cape = has("cape")
-      ? '<path d="M18 76 Q50 96 82 76 L90 96 Q50 104 10 96 Z" fill="#2f4a8a" stroke="#1c315c" stroke-width="2"/>'
+      ? '<path d="M20 78 Q50 98 80 78 L88 96 Q50 106 12 96 Z" fill="#2f4a8a" stroke="#1c315c" stroke-width="2"/>'
       : "";
     const scarf = has("red_scarf")
-      ? '<path d="M27 72 Q50 84 73 72 L75 82 Q50 92 25 82 Z" fill="#c84b31"/><rect x="56" y="77" width="10" height="17" rx="4" fill="#b03a23"/>'
+      ? '<path d="M28 76 Q50 88 72 76 L74 86 Q50 96 26 86 Z" fill="#c84b31"/><rect x="56" y="81" width="10" height="16" rx="4" fill="#b03a23"/>'
       : "";
     const hat = has("scholar_hat")
-      ? '<polygon points="24,25 50,9 76,25 50,33" fill="#c84b31" stroke="#8c261c" stroke-width="2"/><circle cx="50" cy="11" r="4.5" fill="#f5c542"/>'
+      ? '<polygon points="26,26 50,8 74,26 50,34" fill="#c84b31" stroke="#8c261c" stroke-width="2"/><circle cx="50" cy="10" r="4.5" fill="#f5c542"/>'
       : "";
     const bamboo = has("bamboo_leaf")
-      ? '<path d="M50 20 Q56 6 68 8 Q60 18 50 20 Z" fill="#2d9d6a"/><path d="M50 20 Q42 8 33 12 Q42 20 50 20 Z" fill="#46b881"/>'
+      ? '<path d="M50 22 Q57 6 70 8 Q61 20 50 22 Z" fill="#2d9d6a"/><path d="M50 22 Q41 8 32 12 Q42 22 50 22 Z" fill="#46b881"/>'
       : "";
     const crown = has("crown")
-      ? '<polygon points="31,24 36,10 45,18 50,6 55,18 64,10 69,24" fill="#f5b82e" stroke="#b4690e" stroke-width="2"/><circle cx="50" cy="16" r="2.5" fill="#c84b31"/>'
+      ? '<polygon points="32,26 37,11 45,19 50,6 55,19 64,11 68,26" fill="#f5b82e" stroke="#b4690e" stroke-width="2"/><circle cx="50" cy="17" r="2.5" fill="#c84b31"/>'
       : "";
     const glasses = has("glasses")
-      ? '<circle cx="37" cy="48" r="9.5" fill="rgba(255,255,255,0.22)" stroke="#d9822b" stroke-width="2.4"/><circle cx="63" cy="48" r="9.5" fill="rgba(255,255,255,0.22)" stroke="#d9822b" stroke-width="2.4"/><line x1="46.5" y1="48" x2="53.5" y2="48" stroke="#d9822b" stroke-width="2.4"/>'
+      ? '<circle cx="37" cy="50" r="9.5" fill="rgba(255,255,255,0.22)" stroke="#d9822b" stroke-width="2.4"/><circle cx="63" cy="50" r="9.5" fill="rgba(255,255,255,0.22)" stroke="#d9822b" stroke-width="2.4"/><line x1="46.5" y1="50" x2="53.5" y2="50" stroke="#d9822b" stroke-width="2.4"/>'
       : "";
 
     let eyes =
-      '<circle cx="37" cy="48" r="3.8" fill="#fff"/><circle cx="37.8" cy="48" r="2" fill="#1e2428"/>' +
-      '<circle cx="63" cy="48" r="3.8" fill="#fff"/><circle cx="62.2" cy="48" r="2" fill="#1e2428"/>';
-    let mouth = '<path d="M44 61 Q50 66 56 61" fill="none" stroke="#262b30" stroke-width="2.4" stroke-linecap="round"/>';
+      '<path d="M32 51 Q37 45 42 51" fill="none" stroke="#5a3b1a" stroke-width="2.8" stroke-linecap="round"/>' +
+      '<path d="M58 51 Q63 45 68 51" fill="none" stroke="#5a3b1a" stroke-width="2.8" stroke-linecap="round"/>';
+    let mouth = '<path d="M40 64 Q50 73 60 64" fill="none" stroke="#5a3b1a" stroke-width="2.6" stroke-linecap="round"/>';
+    let extra = "";
 
     if (mood === "happy" || mood === "cheer") {
       eyes =
-        '<path d="M32 49 Q37 43 42 49" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>' +
-        '<path d="M58 49 Q63 43 68 49" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>';
-      mouth = '<path d="M42 60 Q50 70 58 60 Z" fill="#e06358" stroke="#262b30" stroke-width="2"/>';
+        '<path d="M31 52 Q37 44 43 52" fill="none" stroke="#5a3b1a" stroke-width="3" stroke-linecap="round"/>' +
+        '<path d="M57 52 Q63 44 69 52" fill="none" stroke="#5a3b1a" stroke-width="3" stroke-linecap="round"/>';
+      mouth = '<path d="M38 63 Q50 78 62 63 Z" fill="#e86b5c" stroke="#5a3b1a" stroke-width="2"/>';
     } else if (mood === "think") {
       eyes =
-        '<circle cx="37" cy="47" r="3.6" fill="#fff"/><circle cx="38.5" cy="46" r="2" fill="#1e2428"/>' +
-        '<circle cx="63" cy="47" r="3.6" fill="#fff"/><circle cx="64.5" cy="46" r="2" fill="#1e2428"/>';
-      mouth = '<circle cx="50" cy="63" r="3" fill="#262b30"/>';
+        '<circle cx="37" cy="49" r="3.3" fill="#5a3b1a"/>' +
+        '<circle cx="63" cy="47" r="3.3" fill="#5a3b1a"/>';
+      mouth = '<circle cx="52" cy="66" r="2.7" fill="#5a3b1a"/>';
+      extra =
+        '<path d="M72 32 Q78 26 82 32" fill="none" stroke="#d4a24a" stroke-width="2" stroke-linecap="round"/>' +
+        '<circle cx="84" cy="26" r="2.1" fill="#f5c542"/>';
     } else if (mood === "oops") {
       eyes =
-        '<path d="M33 45 L41 51 M41 45 L33 51" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/>' +
-        '<path d="M59 45 L67 51 M67 45 L59 51" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/>';
-      mouth = '<path d="M44 65 Q50 60 56 65" fill="none" stroke="#262b30" stroke-width="2.3" stroke-linecap="round"/>';
+        '<path d="M33 50 m-4.2 0 a4.2 4.2 0 1 1 8.4 0 a2.8 2.8 0 1 1 -5.6 0" fill="none" stroke="#5a3b1a" stroke-width="2.1" stroke-linecap="round"/>' +
+        '<path d="M67 50 m-4.2 0 a4.2 4.2 0 1 1 8.4 0 a2.8 2.8 0 1 1 -5.6 0" fill="none" stroke="#5a3b1a" stroke-width="2.1" stroke-linecap="round"/>';
+      mouth = '<path d="M42 66 Q50 72 58 66" fill="none" stroke="#5a3b1a" stroke-width="2.4" stroke-linecap="round"/>';
+      extra = '<path d="M74 40 Q78 46 74 50" fill="none" stroke="#7eb6d9" stroke-width="2" stroke-linecap="round"/>';
     }
 
     return (
       '<svg class="mascot-svg ' + animCls + '" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" aria-hidden="true">' +
       cape +
-      '<circle cx="26" cy="28" r="11" fill="#262b30"/>' +
-      '<circle cx="74" cy="28" r="11" fill="#262b30"/>' +
-      '<ellipse cx="50" cy="54" rx="31" ry="27" fill="#fffdf8" stroke="#262b30" stroke-width="2.8"/>' +
-      '<ellipse cx="37" cy="49" rx="9" ry="11" transform="rotate(-12 37 49)" fill="#262b30"/>' +
-      '<ellipse cx="63" cy="49" rx="9" ry="11" transform="rotate(12 63 49)" fill="#262b30"/>' +
+      '<circle cx="50" cy="56" r="31" fill="#ffe08a" stroke="#e0b14a" stroke-width="2.6"/>' +
+      '<ellipse cx="41" cy="44" rx="13" ry="7.5" fill="#fff4c8" opacity="0.55"/>' +
       eyes +
-      '<ellipse cx="27" cy="58" rx="5.5" ry="3.3" fill="#ff9f9f" opacity="0.72"/>' +
-      '<ellipse cx="73" cy="58" rx="5.5" ry="3.3" fill="#ff9f9f" opacity="0.72"/>' +
-      '<ellipse cx="50" cy="56" rx="4.5" ry="3" fill="#262b30"/>' +
+      extra +
+      '<ellipse cx="32" cy="61" rx="6.2" ry="3.6" fill="#ff9b8a" opacity="0.72"/>' +
+      '<ellipse cx="68" cy="61" rx="6.2" ry="3.6" fill="#ff9b8a" opacity="0.72"/>' +
       mouth +
       glasses +
       scarf +
@@ -648,9 +650,9 @@
     const maxStars = C.length * 3;
     const greeting =
       mCount > 0
-        ? "墨宝发现错题本里有 " + mCount + " 只错题怪，先去消灭它们，或者挑一个单元闯关吧！"
+        ? "自陈怡格发现错题本里有 " + mCount + " 只错题怪，先去消灭它们，或者挑一个单元闯关吧！"
         : S.totalCorrect === 0
-        ? "你好呀！我是小熊猫墨宝，陪你一起闯关《五年级上册语文》全书 9 大关卡！现在有选择、填空、阅读、简答、默写五种题型哦！"
+        ? "你好呀！我是自陈怡格，陪你一起闯关《五年级上册语文》全书 9 大关卡！现在有选择、填空、阅读、简答、默写五种题型哦！"
         : "太棒了！你已经累计答对 " + S.totalCorrect + " 题，继续向“语文大探险家”进发吧！";
 
     const cardsHtml = C.map((ch) => {
@@ -694,7 +696,7 @@
         '<section class="hero">' +
           '<div class="mascot-wrap">' + mascotSvg("idle", 76) + "</div>" +
           '<div class="hero-info">' +
-            '<div class="hero-title">小熊猫墨宝 · 五年级上册 <span class="lv-tag">' + lv.cur.name + "</span></div>" +
+            '<div class="hero-title">自陈怡格 · 五年级上册 <span class="lv-tag">' + lv.cur.name + "</span></div>" +
             '<div class="speech">' + esc(greeting) + "</div>" +
             '<div class="xp-row">' +
               '<span>经验 ' + S.xp + (lv.next ? " / " + lv.next.minXp : " (满级)") + "</span>" +
@@ -1340,7 +1342,7 @@
         "</div>" +
         '<div class="track-box">' +
           '<div class="track-top">' +
-            '<span>第 ' + (r.idx + 1) + " / " + total + " 题 · 已答对 " + r.correct + " 题</span>" +
+            '<span>自陈怡格 · 第 ' + (r.idx + 1) + " / " + total + " 题 · 已答对 " + r.correct + " 题</span>" +
             (r.combo >= 2 ? '<span class="combo-badge">🔥 ' + r.combo + " 连击!</span>" : '<span>加油闯关</span>') +
           "</div>" +
           '<div class="track-rail">' +
@@ -1357,7 +1359,7 @@
             (!answered ? '<button class="btn soft sm" id="btn-hint">💡 小锦囊</button>' : '<span style="font-size:12px;color:#6b7280">题号 ' + esc(q.id) + "</span>") +
           "</div>" +
           '<p class="q-stem">' + esc(q.q) + "</p>" +
-          (view.hintOpen && !answered ? '<div class="hint-box">💡 <strong>墨宝小锦囊：</strong>' + esc(q.hint || "再读一遍题目，抓住关键词。") + "</div>" : "") +
+          (view.hintOpen && !answered ? '<div class="hint-box">💡 <strong>自陈怡格小锦囊：</strong>' + esc(q.hint || "再读一遍题目，抓住关键词。") + "</div>" : "") +
           bodyHtml +
           fbHtml +
           '<div class="q-actions">' + navHtml + "</div>" +
@@ -1985,12 +1987,12 @@
       '<main class="shop">' +
         '<div class="subbar">' +
           '<button class="btn soft sm" data-go="menu">← 首页</button>' +
-          "<h2>🎀 墨宝装扮 & 勋章馆</h2>" +
+          "<h2>🎀 自陈怡格装扮 & 勋章馆</h2>" +
           '<span class="pill stars">⭐ ' + S.stars + "</span>" +
         "</div>" +
         '<section class="hero" style="margin-bottom:14px">' +
           '<div class="mascot-wrap">' + mascotSvg("happy", 84) + "</div>" +
-          '<div class="hero-info"><div class="hero-title">小熊猫墨宝试衣间</div><div class="speech">闯关攒星星，给我换上书生帽、智慧眼镜和状元金冠吧！</div></div>' +
+          '<div class="hero-info"><div class="hero-title">自陈怡格试衣间</div><div class="speech">闯关攒星星，给我换上书生帽、智慧眼镜和状元金冠吧！</div></div>' +
         "</section>" +
         '<div class="sec-head"><h2>🛍️ 星星装扮商店</h2><span>共 6 款</span></div>' +
         '<div class="shop-grid">' + accHtml + "</div>" +
