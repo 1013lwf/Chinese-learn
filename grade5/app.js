@@ -1342,7 +1342,7 @@
         "</div>" +
         '<div class="track-box">' +
           '<div class="track-top">' +
-            '<span>第 ' + (r.idx + 1) + " / " + total + " 题 · 已答对 " + r.correct + " 题</span>" +
+            '<span>自陈怡格 · 第 ' + (r.idx + 1) + " / " + total + " 题 · 已答对 " + r.correct + " 题</span>" +
             (r.combo >= 2 ? '<span class="combo-badge">🔥 ' + r.combo + " 连击!</span>" : '<span>加油闯关</span>') +
           "</div>" +
           '<div class="track-rail">' +
