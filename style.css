@@ -484,16 +484,6 @@ main {
   color: #1e2428;
   margin: 0 0 14px;
 }
-.hint-box {
-  background: #fffbeb;
-  border: 1.5px dashed #f59e0b;
-  border-radius: 14px;
-  padding: 9px 12px;
-  font-size: 13.5px;
-  line-height: 1.55;
-  color: #92400e;
-  margin-bottom: 12px;
-}
 .opts {
   display: flex;
   flex-direction: column;
@@ -1072,7 +1062,7 @@ main {
   border-radius: 50%;
   background: #1a1a1a;
 }
-.q-stem, .opt, .m-q, .read-body p, .hint-box, .feedback, .sub-explain, .m-ans, .m-exp {
+.q-stem, .opt, .m-q, .read-body p, .feedback, .sub-explain, .m-ans, .m-exp {
   overflow: visible;
 }
 .q-stem { line-height: 1.9; }

@@ -1197,7 +1197,6 @@
       maxCombo: 0,
       answered: false,
       chosen: -1,
-      hintOpen: false,
       starsEarned: 0,
       xpEarned: 0,
       fillValues: [],
@@ -1560,7 +1559,6 @@
       textValue: r.textValue || "",
       grade: cloneJson(r.grade),
       selfEval: r.selfEval,
-      hintOpen: !!r.hintOpen,
       passageOpen: r.passageOpen !== false,
       readingAnswers: cloneJson(r.readingAnswers || {}),
       readingGrade: cloneJson(r.readingGrade),
@@ -1610,7 +1608,6 @@
       textValue: snap.textValue || "",
       grade: snap.grade,
       selfEval: snap.selfEval,
-      hintOpen: !!snap.hintOpen,
       passageOpen: snap.passageOpen !== false,
       readingAnswers: snap.readingAnswers || {},
       readingGrade: snap.readingGrade,
@@ -1675,7 +1672,7 @@
         renderUsageGuide(q) +
         '<div class="char-tip">已写 <span id="char-count">' + String(view.textValue || "").length + "</span> 字 · 建议至少 " + (q.minChars || 6) + " 字</div>" +
         '<textarea class="short-input' + (usage ? " usage-input" : "") + '" id="answer-text" rows="' + (usage ? "8" : "5") + '" ' + (answered ? "readonly" : "") +
-          ' placeholder="' + (usage ? "请按单元练笔目标写下完整的句子或一段话" : "先看小锦囊，再写下你的想法") + '">' + esc(view.textValue || "") + "</textarea>";
+          ' placeholder="' + (usage ? "请按单元练笔目标写下完整的句子或一段话" : "写下你的想法") + '">' + esc(view.textValue || "") + "</textarea>";
       if (answered) bodyHtml += renderShortFeedback(q, view.grade, view.selfEval, null, reviewing);
     } else if (type === "dictation") {
       bodyHtml =
@@ -1759,10 +1756,9 @@
         '<section class="qbox' + (reviewing ? " reviewing" : "") + '">' +
           '<div class="q-meta">' +
             '<div class="q-meta-left">' + typeBadge(type) + '<span class="q-tag">' + esc(q.tag) + "</span></div>" +
-            (!answered ? '<button class="btn soft sm" id="btn-hint">💡 小锦囊</button>' : '<span style="font-size:12px;color:#6b7280">题号 ' + esc(q.id) + "</span>") +
+            '<span style="font-size:12px;color:#6b7280">题号 ' + esc(q.id) + "</span>" +
           "</div>" +
           '<p class="q-stem">' + fmt(q.q) + "</p>" +
-          (view.hintOpen && !answered ? '<div class="hint-box">💡 <strong>墨宝小锦囊：</strong>' + fmt(q.hint || "再读一遍题目，抓住关键词。") + "</div>" : "") +
           bodyHtml +
           fbHtml +
           '<div class="q-actions">' + navHtml + "</div>" +
@@ -1800,17 +1796,6 @@
       return;
     }
 
-    const hintBtn = document.getElementById("btn-hint");
-    if (hintBtn) {
-      hintBtn.onclick = () => {
-        SFX.click();
-        if (type === "fill") r.fillValues = collectFillValues();
-        if (type === "short" || type === "dictation") r.textValue = collectTextValue();
-        if (type === "reading") captureReadingAnswers(q, r);
-        r.hintOpen = !r.hintOpen;
-        renderPractice("think");
-      };
-    }
     const toggle = document.getElementById("btn-toggle-passage");
     if (toggle) {
       toggle.onclick = () => {
@@ -1893,7 +1878,6 @@
   function resetAnswerState(r) {
     r.answered = false;
     r.chosen = -1;
-    r.hintOpen = false;
     r.fillValues = [];
     r.textValue = "";
     r.grade = null;
